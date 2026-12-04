@@ -1,13 +1,21 @@
-// src/Root.jsx — 第二次世界大战亚洲战场 · 日本军国主义侵略扩张动态演示
+// src/Root.jsx — 第二次世界大战亚洲战场jsx
+// src/Root.jsx — 第二次世界大战亚洲战场 · 日本军国主义侵略扩张动态演示（修复 Audio 冲突）
 // 合成 id: ShortCircuitVideo（对应 render.yml）
 
 import * as Remotion from "remotion";
 import React from "react";
 
 const {
-  AbsoluteFill, Composition, Sequence, interpolate,
-  spring: _spring, useCurrentFrame,
-  registerRoot, delayRender, continueRender,
+  AbsoluteFill,
+  Audio: RemotionAudio,
+  Composition,
+  Sequence,
+  interpolate,
+  spring: _spring,
+  useCurrentFrame,
+  registerRoot,
+  delayRender,
+  continueRender,
 } = Remotion;
 
 const spring = (o) => _spring({ fps: 30, ...o });
@@ -55,7 +63,7 @@ const sndDrone = build(3.0, (t) => Math.sin(2 * Math.PI * 42 * t) * 0.12 + Math.
 const sndHit = build(1.5, (t) => Math.sin(2 * Math.PI * 55 * t) * 0.35 * Math.exp(-t * 3) + nz(Math.floor(t * 11025)) * 0.25 * Math.exp(-t * 5));
 const sndBoom = build(2.0, (t) => Math.sin(2 * Math.PI * 38 * t) * 0.4 * Math.exp(-t * 2) + nz(Math.floor(t * 6000)) * 0.15 * Math.exp(-t * 3));
 
-/* ========== 领土数据（多边形坐标） ========== */
+/* ========== 领土数据 ========== */
 const TERRS = [
   { id: "china", name: "中国", pts: [[380,750],[420,520],[550,350],[780,230],[1050,185],[1300,265],[1480,410],[1540,620],[1530,830],[1400,965],[1200,1050],[950,1085],[700,1045],[500,950],[385,845]], cx: 950, cy: 630 },
   { id: "manchuria", name: "满洲", pts: [[1230,185],[1370,135],[1510,180],[1555,290],[1545,410],[1480,500],[1350,515],[1240,465],[1185,355],[1190,245]], cx: 1370, cy: 320 },
@@ -69,7 +77,6 @@ const TERRS = [
   { id: "indochina", name: "印度支那", pts: [[1078,1178],[1148,1148],[1208,1195],[1235,1278],[1238,1375],[1215,1458],[1168,1508],[1108,1515],[1065,1472],[1048,1402],[1048,1318],[1065,1238]], cx: 1138, cy: 1338 },
 ];
 
-/* ========== 征服时间表 ========== */
 const CONQUEST = {
   japan: 0, japan2: 0, korea: 0, taiwan: 0,
   manchuria: 290, china: 530, indochina: 1130,
@@ -98,7 +105,6 @@ const EVENTS = [
     camF: [1800, 150, 0.48], camT: [1100, 550, 0.42], f: 1910 },
 ];
 
-/* ========== 战役标记 ========== */
 const BATTLES = [
   { x: 1370, y: 320, name: "沈阳", f: 290 },
   { x: 1150, y: 430, name: "北平", f: 520 },
@@ -116,12 +122,10 @@ const toXY = (cx, cy, s) => {
   const sy = ((-dx * 0.309 + dy * 0.951) * 0.616) * s;
   return { x: -sx, y: -sy, s };
 };
+const lerpCam = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, s: a.s + (b.s - a.s) * t });
 const camAt = (f) => {
   const INTRO_END = 270;
-  if (f < INTRO_END) {
-    const t = ease(f / INTRO_END);
-    return lerpCam(toXY(950, 700, 0.5), toXY(1100, 550, 0.62), t);
-  }
+  if (f < INTRO_END) return lerpCam(toXY(950, 700, 0.5), toXY(1100, 550, 0.62), ease(f / INTRO_END));
   for (let i = 0; i < EVENTS.length; i++) {
     const ev = EVENTS[i];
     const nextF = i < EVENTS.length - 1 ? EVENTS[i + 1].f : 2080;
@@ -132,9 +136,7 @@ const camAt = (f) => {
   }
   return lerpCam(toXY(1100, 550, 0.42), toXY(1000, 650, 0.36), ease(Math.min(1, (f - 2080) / 170)));
 };
-const lerpCam = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, s: a.s + (b.s - a.s) * t });
 
-/* ========== 震动 ========== */
 function shakeAt(f) {
   const events = EVENTS.map((e) => ({ f: e.f + 30, p: e.type === "atrocity" ? 55 : e.type === "turn" ? 45 : 30, d: 35 }));
   let sx = 0, sy = 0;
@@ -212,7 +214,6 @@ const MapStage = () => {
               </radialGradient>
             </defs>
             <rect width="2000" height="2000" fill="url(#g1)" />
-            {/* 领土 */}
             {TERRS.map((t) => {
               const cf = CONQUEST[t.id] || 99999;
               const conquered = f >= cf;
@@ -229,7 +230,6 @@ const MapStage = () => {
                 </g>
               );
             })}
-            {/* 征服扩散光晕 */}
             {Object.entries(CONQUEST).map(([id, cf]) => {
               if (f < cf || f > cf + 80) return null;
               const t = TERRS.find((x) => x.id === id);
@@ -237,7 +237,6 @@ const MapStage = () => {
               const prog = (f - cf) / 80;
               return <circle key={`glow${id}`} cx={t.cx} cy={t.cy} r={80 + prog * 350} fill="url(#rg)" opacity={0.6 * (1 - prog)} />;
             })}
-            {/* 战役标记 */}
             {BATTLES.map((b, i) => {
               if (f < b.f) return null;
               const pop = spring({ frame: f - b.f, config: { damping: 10, stiffness: 140 }, durationInFrames: 18 });
@@ -250,7 +249,6 @@ const MapStage = () => {
                 </g>
               );
             })}
-            {/* 入侵路线 */}
             {EVENTS.slice(0, -1).map((ev, i) => {
               const next = EVENTS[i + 1];
               const prog = interpolate(f, [ev.f + 20, next.f], [0, 1], clamp);
@@ -263,7 +261,6 @@ const MapStage = () => {
                   stroke="rgba(255,60,30,0.2)" strokeWidth={3} strokeDasharray="12 18" strokeDashoffset={-f * 1.2} />
               );
             })}
-            {/* 领土标签 */}
             {TERRS.map((t) => (
               <text key={`lb${t.id}`} x={t.cx} y={t.cy} textAnchor="middle" fill="rgba(140,170,210,0.35)" fontSize={22} fontWeight={700} fontFamily={F} style={{ pointerEvents: "none" }}>{t.name}</text>
             ))}
@@ -306,7 +303,6 @@ const Watermark = () => (
   </>
 );
 
-/* ========== 时间轴 ========== */
 const TimelineBar = () => {
   const f = useCurrentFrame();
   return (
@@ -346,7 +342,7 @@ const SceneOutro = () => {
   );
 };
 
-/* ========== 粒子氛围 ========== */
+/* ========== 粒子 ========== */
 const Ambient = () => {
   const f = useCurrentFrame();
   return (
@@ -376,8 +372,8 @@ const WWIIAsia = () => {
 
   return (
     <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 40%, #0a1020 0%, #020814 70%)", fontFamily: F }}>
-      {sndDrone && <Sequence from={0} durationInFrames={TOTAL}><Audio src={sndDrone} volume={0.15} loop /></Sequence>}
-      {sndHit && <><Audio src={sndHit} startFrom={300} volume={0.7} /><Audio src={sndHit} startFrom={530} volume={0.7} /><Audio src={sndBoom} startFrom={750} volume={0.85} /><Audio src={sndHit} startFrom={950} volume={0.6} /><Audio src={sndHit} startFrom={1150} volume={0.6} /><Audio src={sndBoom} startFrom={1350} volume={0.8} /><Audio src={sndHit} startFrom={1540} volume={0.6} /><Audio src={sndHit} startFrom={1740} volume={0.6} /><Audio src={sndBoom} startFrom={1940} volume={0.85} /></>}
+      {sndDrone && <Sequence from={0} durationInFrames={TOTAL}><RemotionAudio src={sndDrone} volume={0.15} loop /></Sequence>}
+      {sndHit && <><RemotionAudio src={sndHit} startFrom={300} volume={0.7} /><RemotionAudio src={sndHit} startFrom={530} volume={0.7} /><RemotionAudio src={sndBoom} startFrom={750} volume={0.85} /><RemotionAudio src={sndHit} startFrom={950} volume={0.6} /><RemotionAudio src={sndHit} startFrom={1150} volume={0.6} /><RemotionAudio src={sndBoom} startFrom={1350} volume={0.8} /><RemotionAudio src={sndHit} startFrom={1540} volume={0.6} /><RemotionAudio src={sndHit} startFrom={1740} volume={0.6} /><RemotionAudio src={sndBoom} startFrom={1940} volume={0.85} /></>}
 
       <MapStage />
       <Ambient />
@@ -387,9 +383,7 @@ const WWIIAsia = () => {
       <SubBar />
       <Watermark />
       <TimelineBar />
-      {/* 暗角 */}
       <AbsoluteFill style={{ pointerEvents: "none", background: "radial-gradient(ellipse at center, transparent 50%, rgba(1,3,10,0.65) 100%)" }} />
-      {/* 结尾淡出 */}
       <AbsoluteFill style={{ background: "#000", opacity: interpolate(f, [TOTAL - 25, TOTAL - 3], [0, 1], clamp), pointerEvents: "none" }} />
     </AbsoluteFill>
   );
