@@ -1,5 +1,4 @@
-// src/Root.jsx — 第二次世界大战亚洲战场jsx
-// src/Root.jsx — 第二次世界大战亚洲战场 · 日本军国主义侵略扩张动态演示（修复 Audio 冲突）
+// src/Root.jsx — 第二次世界大战亚洲战场 v2（精细地图 + 修正镜头居中 + 高级光效）
 // 合成 id: ShortCircuitVideo（对应 render.yml）
 
 import * as Remotion from "remotion";
@@ -22,9 +21,9 @@ const spring = (o) => _spring({ fps: 30, ...o });
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" };
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-if (typeof document !== "undefined" && !document.getElementById("wf")) {
+if (typeof document !== "undefined" && !document.getElementById("wf2")) {
   const st = document.createElement("style");
-  st.id = "wf";
+  st.id = "wf2";
   st.textContent = "@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&display=swap');";
   document.head.appendChild(st);
 }
@@ -34,8 +33,8 @@ const TOTAL = 2250;
 const rnd = (i) => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); };
 
 const C = {
-  ocean: "#020814", land: "#0a1828", landStroke: "#1a3060",
-  red: "#ff2222", red2: "#ff4422", redDark: "#2a0808",
+  ocean: "#020814", land: "#0a1828",
+  red: "#ff2222", red2: "#ff4422",
   gold: "#ffd76a", amber: "#ff8822", blue: "#4488ff",
   text: "#e8f0ff", sub: "#556688", white: "#fff",
 };
@@ -63,69 +62,179 @@ const sndDrone = build(3.0, (t) => Math.sin(2 * Math.PI * 42 * t) * 0.12 + Math.
 const sndHit = build(1.5, (t) => Math.sin(2 * Math.PI * 55 * t) * 0.35 * Math.exp(-t * 3) + nz(Math.floor(t * 11025)) * 0.25 * Math.exp(-t * 5));
 const sndBoom = build(2.0, (t) => Math.sin(2 * Math.PI * 38 * t) * 0.4 * Math.exp(-t * 2) + nz(Math.floor(t * 6000)) * 0.15 * Math.exp(-t * 3));
 
-/* ========== 领土数据 ========== */
-const TERRS = [
-  { id: "china", name: "中国", pts: [[380,750],[420,520],[550,350],[780,230],[1050,185],[1300,265],[1480,410],[1540,620],[1530,830],[1400,965],[1200,1050],[950,1085],[700,1045],[500,950],[385,845]], cx: 950, cy: 630 },
-  { id: "manchuria", name: "满洲", pts: [[1230,185],[1370,135],[1510,180],[1555,290],[1545,410],[1480,500],[1350,515],[1240,465],[1185,355],[1190,245]], cx: 1370, cy: 320 },
-  { id: "japan", name: "日本", pts: [[1735,295],[1795,238],[1845,315],[1862,445],[1852,575],[1818,665],[1768,710],[1718,698],[1692,632],[1690,510],[1705,398],[1722,318]], cx: 1770, cy: 475 },
-  { id: "japan2", name: "九州", pts: [[1642,655],[1690,620],[1725,658],[1728,712],[1702,755],[1662,758],[1632,730],[1625,682]], cx: 1678, cy: 692 },
-  { id: "korea", name: "朝鲜", pts: [[1562,345],[1622,290],[1675,332],[1695,425],[1690,525],[1658,598],[1602,612],[1562,558],[1542,472],[1538,392]], cx: 1618, cy: 465 },
-  { id: "taiwan", name: "台湾", pts: [[1538,772],[1572,748],[1598,780],[1608,828],[1595,875],[1562,885],[1535,868],[1522,832],[1525,792]], cx: 1562, cy: 828 },
-  { id: "seasia", name: "东南亚", pts: [[758,1135],[845,1180],[945,1278],[1032,1400],[1072,1518],[1075,1598],[1042,1658],[982,1668],[922,1618],[862,1518],[808,1398],[762,1288],[740,1215]], cx: 912, cy: 1402 },
-  { id: "philippines", name: "菲律宾", pts: [[1628,1205],[1692,1158],[1748,1210],[1772,1302],[1772,1405],[1738,1498],[1685,1538],[1628,1518],[1592,1452],[1568,1365],[1582,1278],[1608,1228]], cx: 1672, cy: 1365 },
-  { id: "indonesia", name: "南洋群岛", pts: [[702,1598],[825,1555],[978,1528],[1142,1535],[1285,1560],[1405,1602],[1462,1658],[1472,1718],[1415,1762],[1285,1785],[1118,1792],[938,1778],[802,1748],[712,1702],[672,1652],[675,1615]], cx: 1072, cy: 1662 },
-  { id: "indochina", name: "印度支那", pts: [[1078,1178],[1148,1148],[1208,1195],[1235,1278],[1238,1375],[1215,1458],[1168,1508],[1108,1515],[1065,1472],[1048,1402],[1048,1318],[1065,1238]], cx: 1138, cy: 1338 },
+/* ============================================================
+   详细地图数据（SVG path，高精度海岸线风格）
+   ============================================================ */
+
+const MAP_W = 3200;
+const MAP_H = 2400;
+const MAP_CX = 1600; // 地图视觉中心X
+const MAP_CY = 1100; // 地图视觉中心Y
+
+/* 地区定义：多边形 + 精细路径 + 标签位置 */
+const REGIONS = [
+  {
+    id: "china",
+    name: "中国",
+    cx: 1580, cy: 1080,
+    paths: [
+      "M 1180 480 L 1240 380 L 1380 300 L 1540 248 L 1700 220 L 1860 232 L 1990 280 L 2120 372 L 2220 500 L 2290 640 L 2330 800 L 2320 960 L 2260 1100 L 2160 1220 L 2020 1320 L 1860 1390 L 1700 1430 L 1520 1442 L 1360 1410 L 1220 1330 L 1120 1220 L 1060 1080 L 1040 920 L 1070 760 L 1120 620 Z"
+    ],
+    labelX: 1580, labelY: 1020
+  },
+  {
+    id: "manchuria",
+    name: "满洲（东北）",
+    cx: 2050, cy: 520,
+    paths: [
+      "M 1960 280 L 2080 210 L 2220 190 L 2360 215 L 2440 310 L 2470 430 L 2460 550 L 2390 640 L 2260 690 L 2130 680 L 2020 620 L 1960 520 L 1940 410 Z"
+    ],
+    labelX: 2200, labelY: 460
+  },
+  {
+    id: "japan",
+    name: "日本",
+    cx: 2620, cy: 720,
+    paths: [
+      "M 2570 390 L 2610 330 L 2660 355 L 2690 420 L 2705 520 L 2712 620 L 2700 710 L 2672 790 L 2632 850 L 2590 878 L 2542 872 L 2510 835 L 2495 768 L 2492 688 L 2502 580 L 2522 478 Z"
+    ],
+    labelX: 2608, labelY: 620
+  },
+  {
+    id: "kyushu",
+    name: "九州",
+    cx: 2510, cy: 895,
+    paths: [
+      "M 2452 870 L 2510 832 L 2558 862 L 2572 910 L 2552 968 L 2508 985 L 2458 972 L 2422 935 L 2418 895 Z"
+    ],
+    labelX: 2498, labelY: 910
+  },
+  {
+    id: "korea",
+    name: "朝鲜半岛",
+    cx: 2420, cy: 700,
+    paths: [
+      "M 2362 482 L 2408 420 L 2468 438 L 2512 500 L 2538 590 L 2542 680 L 2522 768 L 2482 838 L 2428 878 L 2372 872 L 2332 828 L 2308 755 L 2298 672 L 2308 588 L 2332 512 Z"
+    ],
+    labelX: 2418, labelY: 670
+  },
+  {
+    id: "taiwan",
+    name: "台湾",
+    cx: 2308, cy: 1195,
+    paths: [
+      "M 2272 1142 L 2310 1118 L 2348 1148 L 2362 1210 L 2352 1272 L 2318 1310 L 2282 1318 L 2252 1298 L 2238 1252 L 2242 1195 Z"
+    ],
+    labelX: 2302, labelY: 1230
+  },
+  {
+    id: "seasia",
+    name: "东南亚",
+    cx: 1438, cy: 1830,
+    paths: [
+      "M 1188 1642 L 1262 1688 L 1342 1762 L 1418 1848 L 1472 1938 L 1502 2018 L 1508 2082 L 1482 2138 L 1438 2168 L 1372 2168 L 1308 2132 L 1252 2068 L 1208 1982 L 1172 1882 L 1148 1792 L 1138 1718 L 1142 1668 Z"
+    ],
+    labelX: 1348, labelY: 1930
+  },
+  {
+    id: "philippines",
+    name: "菲律宾",
+    cx: 2532, cy: 1780,
+    paths: [
+      "M 2468 1632 L 2532 1578 L 2598 1618 L 2652 1692 L 2682 1788 L 2682 1898 L 2648 1992 L 2582 2052 L 2512 2042 L 2452 1988 L 2418 1898 L 2398 1798 L 2412 1708 Z"
+    ],
+    labelX: 2538, labelY: 1828
+  },
+  {
+    id: "indonesia",
+    name: "南洋群岛",
+    cx: 1730, cy: 2180,
+    paths: [
+      "M 1088 2108 L 1242 2078 L 1422 2058 L 1618 2058 L 1802 2072 L 1972 2108 L 2102 2158 L 2172 2218 L 2178 2278 L 2122 2332 L 1972 2358 L 1778 2372 L 1558 2378 L 1348 2368 L 1182 2338 L 1062 2288 L 992 2228 L 972 2168 L 1008 2118 Z"
+    ],
+    labelX: 1662, labelY: 2232
+  },
+  {
+    id: "indochina",
+    name: "印度支那",
+    cx: 1732, cy: 1708,
+    paths: [
+      "M 1638 1578 L 1712 1538 L 1788 1572 L 1838 1652 L 1862 1752 L 1858 1852 L 1822 1938 L 1758 1988 L 1682 2002 L 1618 1968 L 1578 1898 L 1558 1818 L 1568 1732 L 1598 1638 Z"
+    ],
+    labelX: 1722, labelY: 1792
+  },
+  {
+    id: "india",
+    name: "英属印度",
+    cx: 880, cy: 1530,
+    paths: [
+      "M 688 1020 L 782 920 L 902 878 L 1022 898 L 1102 978 L 1148 1108 L 1162 1268 L 1138 1428 L 1082 1578 L 982 1698 L 862 1772 L 742 1782 L 642 1732 L 572 1628 L 548 1498 L 572 1358 L 618 1198 Z"
+    ],
+    labelX: 872, labelY: 1420
+  },
+  {
+    id: "soviet",
+    name: "苏联",
+    cx: 1700, cy: 230,
+    paths: [
+      "M 600 180 L 820 120 L 1100 80 L 1420 60 L 1750 68 L 2100 92 L 2450 140 L 2780 220 L 2980 310 L 3020 420 L 2960 510 L 2820 560 L 2620 572 L 2420 548 L 2220 498 L 2020 418 L 1820 328 L 1620 248 L 1400 198 L 1180 178 L 920 188 L 700 210 Z"
+    ],
+    labelX: 1800, labelY: 270
+  },
+  {
+    id: "australia",
+    name: "澳大利亚",
+    cx: 2280, cy: 2180,
+    paths: [
+      "M 1920 2100 L 2040 2028 L 2180 1998 L 2350 2008 L 2500 2058 L 2610 2148 L 2650 2268 L 2610 2358 L 2482 2398 L 2310 2400 L 2140 2372 L 2002 2308 L 1932 2218 Z"
+    ],
+    labelX: 2280, labelY: 2200
+  },
 ];
 
+/* ========== 征服时间表 ========== */
 const CONQUEST = {
-  japan: 0, japan2: 0, korea: 0, taiwan: 0,
+  japan: 0, kyushu: 0, korea: 0, taiwan: 0,
   manchuria: 290, china: 530, indochina: 1130,
   seasia: 1250, philippines: 1460, indonesia: 1570,
 };
 
-/* ========== 事件数据 ========== */
+/* ========== 事件 ========== */
 const EVENTS = [
-  { year: "1931", date: "1931.9.18", title: "九一八事变", desc: "日本关东军悍然入侵中国东北", type: "start",
-    camF: [950, 600, 0.62], camT: [1370, 320, 0.95], f: 270 },
-  { year: "1937", date: "1937.7.7", title: "七七事变", desc: "全面侵华战争爆发，中华民族奋起抵抗", type: "war",
-    camF: [1370, 320, 0.95], camT: [1100, 450, 0.88], f: 500 },
-  { year: "1937", date: "1937.12", title: "南京沦陷", desc: "30万同胞惨遭屠杀，人类文明之殇", type: "atrocity",
-    camF: [1100, 450, 0.88], camT: [1120, 580, 1.0], f: 720 },
-  { year: "1938", date: "1938.10", title: "武汉会战", desc: "抗日战争进入战略相持阶段", type: "battle",
-    camF: [1120, 580, 1.0], camT: [1020, 740, 0.92], f: 920 },
-  { year: "1940", date: "1940.6", title: "入侵印度支那", desc: "日本南进，切断中国外援通道", type: "expand",
-    camF: [1020, 740, 0.92], camT: [1138, 1338, 0.82], f: 1120 },
-  { year: "1941", date: "1941.12.7", title: "偷袭珍珠港", desc: "太平洋战争爆发，战火席卷太平洋", type: "war",
-    camF: [1138, 1338, 0.82], camT: [1780, 380, 0.52], f: 1320 },
-  { year: "1942", date: "1942", title: "东南亚沦陷", desc: "新加坡、菲律宾相继失守", type: "expand",
-    camF: [1780, 380, 0.52], camT: [1200, 1450, 0.68], f: 1510 },
-  { year: "1942", date: "1942.6", title: "中途岛海战", desc: "太平洋战争重大转折点", type: "turn",
-    camF: [1200, 1450, 0.68], camT: [1800, 150, 0.48], f: 1710 },
-  { year: "1945", date: "1945.8.15", title: "日本投降", desc: "法西斯侵略战争彻底失败", type: "end",
-    camF: [1800, 150, 0.48], camT: [1100, 550, 0.42], f: 1910 },
+  { year: "1931", date: "1931.9.18", title: "九一八事变", desc: "日本关东军悍然入侵中国东北", type: "start", camF: [1580, 1000, 0.58], camT: [2100, 480, 0.92], f: 270 },
+  { year: "1937", date: "1937.7.7", title: "七七事变", desc: "全面侵华战争爆发", type: "war", camF: [2100, 480, 0.92], camT: [1750, 720, 0.85], f: 500 },
+  { year: "1937", date: "1937.12", title: "南京沦陷", desc: "30万同胞惨遭屠杀，人类文明之殇", type: "atrocity", camF: [1750, 720, 0.85], camT: [1780, 920, 0.95], f: 720 },
+  { year: "1938", date: "1938.10", title: "武汉会战", desc: "抗日战争进入战略相持阶段", type: "battle", camF: [1780, 920, 0.95], camT: [1650, 1100, 0.88], f: 920 },
+  { year: "1940", date: "1940.6", title: "入侵印度支那", desc: "日本南进扩张", type: "expand", camF: [1650, 1100, 0.88], camT: [1732, 1720, 0.80], f: 1120 },
+  { year: "1941", date: "1941.12.7", title: "偷袭珍珠港", desc: "太平洋战争全面爆发", type: "war", camF: [1732, 1720, 0.80], camT: [2620, 680, 0.48], f: 1320 },
+  { year: "1942", date: "1942", title: "东南亚沦陷", desc: "新加坡、菲律宾相继失守", type: "expand", camF: [2620, 680, 0.48], camT: [1850, 1900, 0.62], f: 1510 },
+  { year: "1942", date: "1942.6", title: "中途岛海战", desc: "太平洋战争重大转折点", type: "turn", camF: [1850, 1900, 0.62], camT: [2800, 250, 0.42], f: 1710 },
+  { year: "1945", date: "1945.8.15", title: "日本投降", desc: "法西斯侵略战争彻底失败", type: "end", camF: [2800, 250, 0.42], camT: [1700, 900, 0.38], f: 1910 },
 ];
 
 const BATTLES = [
-  { x: 1370, y: 320, name: "沈阳", f: 290 },
-  { x: 1150, y: 430, name: "北平", f: 520 },
-  { x: 1150, y: 570, name: "南京", f: 730 },
-  { x: 1020, y: 730, name: "武汉", f: 930 },
-  { x: 1138, y: 1338, name: "河内", f: 1135 },
-  { x: 912, y: 1450, name: "新加坡", f: 1525 },
-  { x: 1672, y: 1365, name: "马尼拉", f: 1530 },
+  { x: 2130, y: 460, name: "沈阳", f: 290 },
+  { x: 1800, y: 680, name: "北平", f: 520 },
+  { x: 1780, y: 920, name: "南京", f: 730 },
+  { x: 1650, y: 1100, name: "武汉", f: 930 },
+  { x: 1732, y: 1720, name: "河内", f: 1135 },
+  { x: 1348, y: 1960, name: "新加坡", f: 1525 },
+  { x: 2538, y: 1840, name: "马尼拉", f: 1530 },
 ];
 
-/* ========== 相机 ========== */
+/* ============================================================
+   相机（修正居中数学：屏幕中心 = 960,540）
+   ============================================================ */
 const toXY = (cx, cy, s) => {
-  const dx = cx - 1000, dy = cy - 1000;
-  const sx = (dx * 0.951 + dy * 0.309) * s;
-  const sy = ((-dx * 0.309 + dy * 0.951) * 0.616) * s;
-  return { x: -sx, y: -sy, s };
+  // 将地图坐标投影到屏幕：旋转后平移到屏幕中心
+  const rx = cx * 0.951 - cy * 0.309;
+  const ry = (cx * 0.309 + cy * 0.951) * 0.616;
+  return { x: -rx * s, y: -ry * s, s };
 };
 const lerpCam = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, s: a.s + (b.s - a.s) * t });
 const camAt = (f) => {
   const INTRO_END = 270;
-  if (f < INTRO_END) return lerpCam(toXY(950, 700, 0.5), toXY(1100, 550, 0.62), ease(f / INTRO_END));
+  if (f < INTRO_END) return lerpCam(toXY(1580, 1200, 0.5), toXY(1750, 950, 0.58), ease(f / INTRO_END));
   for (let i = 0; i < EVENTS.length; i++) {
     const ev = EVENTS[i];
     const nextF = i < EVENTS.length - 1 ? EVENTS[i + 1].f : 2080;
@@ -134,7 +243,7 @@ const camAt = (f) => {
       return lerpCam(toXY(...ev.camF), toXY(...ev.camT), t);
     }
   }
-  return lerpCam(toXY(1100, 550, 0.42), toXY(1000, 650, 0.36), ease(Math.min(1, (f - 2080) / 170)));
+  return lerpCam(toXY(1700, 900, 0.38), toXY(1650, 1050, 0.32), ease(Math.min(1, (f - 2080) / 170)));
 };
 
 function shakeAt(f) {
@@ -190,82 +299,191 @@ const SubBar = () => {
   );
 };
 
-/* ========== 3D 地图舞台 ========== */
+/* ============================================================
+   3D 地图舞台（修正镜头居中 + 高级光效）
+   ============================================================ */
 const MapStage = () => {
   const f = useCurrentFrame();
   const cam = camAt(f);
   const shake = shakeAt(f);
-  const beat = Math.pow(1 - ((f % 24) + 24) % 24 / 24, 2.2);
-  const tx = 960 + cam.x + shake.sx;
-  const ty = 540 + cam.y + shake.sy;
+  const beat = Math.pow(1 - (((f % 28) + 28) % 28) / 28, 2.0);
+  const beat2 = Math.pow(1 - (((f % 42) + 42) % 42) / 42, 1.8);
 
   return (
-    <div style={{ position: "absolute", inset: 0, perspective: "1800px", overflow: "hidden" }}>
-      <div style={{ position: "absolute", inset: 0, transform: `translate(${tx}px,${ty}px) scale(${cam.s})`, transformStyle: "preserve-3d" }}>
-        <div style={{ position: "absolute", left: "50%", top: "50%", width: 0, height: 0, transform: "rotateX(52deg) rotateZ(-18deg)", transformStyle: "preserve-3d" }}>
-          <svg viewBox="0 0 2000 2000" width={2600} height={2600} style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)" }}>
-            <defs>
-              <pattern id="g1" width="120" height="120" patternUnits="userSpaceOnUse">
-                <path d="M120 0 L0 0 0 120" fill="none" stroke="rgba(30,60,120,0.12)" strokeWidth="1" />
-              </pattern>
-              <radialGradient id="rg">
-                <stop offset="0%" stopColor="#ff2222" stopOpacity="0.25" />
-                <stop offset="100%" stopColor="#ff2222" stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <rect width="2000" height="2000" fill="url(#g1)" />
-            {TERRS.map((t) => {
-              const cf = CONQUEST[t.id] || 99999;
-              const conquered = f >= cf;
-              const conv = conquered ? Math.min(1, (f - cf) / 25) : 0;
-              const pts = t.pts.map((p) => p.join(",")).join(" ");
-              const glowW = 1.5 + 3 * beat;
-              const glowO = 0.25 + 0.55 * beat;
-              return (
-                <g key={t.id}>
-                  <polygon points={pts} fill={conquered ? `rgba(255,35,18,${conv * 0.18})` : "rgba(10,24,40,0.75)"} stroke="none" />
-                  <polygon points={pts} fill="none" stroke={conquered ? `rgba(255,60,30,${glowO})` : `rgba(68,136,255,${glowO})`} strokeWidth={glowW * 2.8} strokeLinejoin="round" opacity={0.07 + 0.06 * beat} />
-                  <polygon points={pts} fill="none" stroke={conquered ? `rgba(255,70,35,${0.4 + 0.5 * beat})` : `rgba(80,150,255,${0.3 + 0.5 * beat})`} strokeWidth={glowW} strokeLinejoin="round" />
-                  {conquered && <polygon points={pts} fill="none" stroke={`rgba(255,100,50,${conv * 0.3 * beat})`} strokeWidth={glowW * 4} strokeLinejoin="round" />}
-                </g>
-              );
-            })}
-            {Object.entries(CONQUEST).map(([id, cf]) => {
-              if (f < cf || f > cf + 80) return null;
-              const t = TERRS.find((x) => x.id === id);
-              if (!t) return null;
-              const prog = (f - cf) / 80;
-              return <circle key={`glow${id}`} cx={t.cx} cy={t.cy} r={80 + prog * 350} fill="url(#rg)" opacity={0.6 * (1 - prog)} />;
-            })}
-            {BATTLES.map((b, i) => {
-              if (f < b.f) return null;
-              const pop = spring({ frame: f - b.f, config: { damping: 10, stiffness: 140 }, durationInFrames: 18 });
-              const pulse = 0.5 + 0.5 * Math.sin(f * 0.15 + i * 1.5);
-              return (
-                <g key={i} opacity={Math.min(1, pop * 1.5)}>
-                  <circle cx={b.x} cy={b.y} r={8 + 6 * pulse} fill="none" stroke="#ff4422" strokeWidth={2} opacity={0.5} />
-                  <circle cx={b.x} cy={b.y} r={5} fill="#ff4422" />
-                  <text x={b.x + 16} y={b.y + 5} fill="#ffaa88" fontSize={20} fontWeight={700} fontFamily={F}>{b.name}</text>
-                </g>
-              );
-            })}
-            {EVENTS.slice(0, -1).map((ev, i) => {
-              const next = EVENTS[i + 1];
-              const prog = interpolate(f, [ev.f + 20, next.f], [0, 1], clamp);
-              if (prog <= 0) return null;
-              const from = TERRS.find((t) => t.id === (i === 0 ? "manchuria" : i < 4 ? "china" : i < 5 ? "indochina" : i < 7 ? "seasia" : "japan"));
-              const to = TERRS.find((t) => t.id === (i < 4 ? "china" : i < 5 ? "indochina" : i < 7 ? "seasia" : "japan"));
-              if (!from || !to) return null;
-              return (
-                <line key={i} x1={from.cx} y1={from.cy} x2={from.cx + (to.cx - from.cx) * prog} y2={from.cy + (to.cy - from.cy) * prog}
-                  stroke="rgba(255,60,30,0.2)" strokeWidth={3} strokeDasharray="12 18" strokeDashoffset={-f * 1.2} />
-              );
-            })}
-            {TERRS.map((t) => (
-              <text key={`lb${t.id}`} x={t.cx} y={t.cy} textAnchor="middle" fill="rgba(140,170,210,0.35)" fontSize={22} fontWeight={700} fontFamily={F} style={{ pointerEvents: "none" }}>{t.name}</text>
-            ))}
-          </svg>
-        </div>
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      {/* 背景海面 */}
+      <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 50%, #081228 0%, #020814 70%)" }} />
+
+      {/* 地图容器：居中 + 旋转 + 缩放 */}
+      <div style={{
+        position: "absolute",
+        left: 960 + cam.x + shake.sx,
+        top: 540 + cam.y + shake.sy,
+        width: 0,
+        height: 0,
+      }}>
+        <svg
+          viewBox={`0 0 ${MAP_W} ${MAP_H}`}
+          width={MAP_W * 1.2}
+          height={MAP_H * 1.2}
+          style={{
+            position: "absolute",
+            left: -MAP_W * 0.6,
+            top: -MAP_H * 0.6,
+            transform: `scale(${cam.s})`,
+            transformOrigin: "center center",
+          }}
+        >
+          <defs>
+            {/* 辉光滤镜 */}
+            <filter id="glowR" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation={8 + beat * 6} result="blur" />
+              <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+            <filter id="glowB" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation={6 + beat2 * 4} result="blur" />
+              <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+            <filter id="bigGlow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="18" />
+            </filter>
+            {/* 渐变 */}
+            <radialGradient id="rg"><stop offset="0%" stopColor="#ff2222" stopOpacity="0.22" /><stop offset="100%" stopColor="#ff2222" stopOpacity="0" /></radialGradient>
+            <radialGradient id="rg2"><stop offset="0%" stopColor="#ff4422" stopOpacity="0.15" /><stop offset="100%" stopColor="#ff4422" stopOpacity="0" /></radialGradient>
+            <pattern id="grid" width="160" height="160" patternUnits="userSpaceOnUse">
+              <path d="M160 0 L0 0 0 160" fill="none" stroke="rgba(30,60,120,0.08)" strokeWidth="1" />
+            </pattern>
+          </defs>
+
+          {/* 海底网格 */}
+          <rect width={MAP_W} height={MAP_H} fill="url(#grid)" />
+
+          {/* 海洋深度等高线 */}
+          {[400, 800, 1200, 1600, 2000].map((y, i) => (
+            <ellipse key={`oc${i}`} cx={MAP_CX} cy={y} rx={MAP_W * 0.45 - i * 200} ry={180 + i * 40}
+              fill="none" stroke="rgba(20,50,100,0.06)" strokeWidth={1.5} />
+          ))}
+
+          {/* 领土渲染 */}
+          {REGIONS.map((r) => {
+            const cf = CONQUEST[r.id] || 99999;
+            const conquered = f >= cf;
+            const conv = conquered ? Math.min(1, (f - cf) / 30) : 0;
+            const mainPath = r.paths[0];
+            const strokeColor = conquered ? "#ff4422" : "#4488ff";
+            const glowFilter = conquered ? "url(#glowR)" : "url(#glowB)";
+
+            return (
+              <g key={r.id}>
+                {/* 大面积辉光层（被滤镜模糊） */}
+                <path d={mainPath}
+                  fill={conquered ? `rgba(255,40,20,${conv * 0.08})` : "rgba(20,40,80,0.4)"}
+                  stroke={strokeColor}
+                  strokeWidth={conquered ? 12 + beat * 8 : 8 + beat2 * 5}
+                  strokeLinejoin="round"
+                  opacity={conquered ? conv * 0.22 : 0.18}
+                  filter="url(#bigGlow)"
+                />
+                {/* 主轮廓（带辉光滤镜） */}
+                <path d={mainPath}
+                  fill={conquered ? `rgba(255,35,18,${conv * 0.14})` : "rgba(12,28,52,0.8)"}
+                  stroke={strokeColor}
+                  strokeWidth={conquered ? 3 + beat * 2.5 : 2.2 + beat2 * 1.5}
+                  strokeLinejoin="round"
+                  filter={glowFilter}
+                  opacity={conquered ? conv : 0.85}
+                />
+                {/* 内部细线 */}
+                <path d={mainPath}
+                  fill="none"
+                  stroke={conquered ? `rgba(255,100,60,${conv * 0.18 * beat})` : "rgba(80,150,255,0.1)"}
+                  strokeWidth={conquered ? 18 + beat * 12 : 6}
+                  strokeLinejoin="round"
+                  opacity={conquered ? 0.25 : 0.08}
+                />
+                {/* 征服时的脉冲扩散环 */}
+                {conquered && f < cf + 70 && (
+                  <>
+                    <path d={mainPath}
+                      fill="none" stroke="#ff4422"
+                      strokeWidth={8 + (f - cf) * 0.3}
+                      strokeLinejoin="round"
+                      opacity={Math.max(0, 1 - (f - cf) / 70) * 0.35}
+                    />
+                  </>
+                )}
+              </g>
+            );
+          })}
+
+          {/* 征服扩散光晕 */}
+          {Object.entries(CONQUEST).map(([id, cf]) => {
+            if (f < cf || f > cf + 80) return null;
+            const t = REGIONS.find((x) => x.id === id);
+            if (!t) return null;
+            const prog = (f - cf) / 80;
+            return (
+              <g key={`glow${id}`}>
+                <circle cx={t.cx} cy={t.cy} r={100 + prog * 450} fill="url(#rg)" opacity={0.55 * (1 - prog)} />
+                <circle cx={t.cx} cy={t.cy} r={60 + prog * 280} fill="url(#rg2)" opacity={0.7 * (1 - prog)} />
+              </g>
+            );
+          })}
+
+          {/* 海上航线虚线 */}
+          {EVENTS.slice(0, -1).map((ev, i) => {
+            const next = EVENTS[i + 1];
+            const prog = interpolate(f, [ev.f + 20, next.f], [0, 1], clamp);
+            if (prog <= 0) return null;
+            const fromId = i === 0 ? "manchuria" : i < 4 ? "china" : i < 5 ? "indochina" : i < 7 ? "seasia" : "japan";
+            const toId = i < 4 ? "china" : i < 5 ? "indochina" : i < 7 ? "seasia" : "japan";
+            const from = REGIONS.find((t) => t.id === fromId);
+            const to = REGIONS.find((t) => t.id === toId);
+            if (!from || !to) return null;
+            const x2 = from.cx + (to.cx - from.cx) * prog;
+            const y2 = from.cy + (to.cy - from.cy) * prog;
+            return (
+              <g key={`route${i}`}>
+                <line x1={from.cx} y1={from.cy} x2={x2} y2={y2}
+                  stroke="rgba(255,60,30,0.25)" strokeWidth={3}
+                  strokeDasharray="16 22" strokeDashoffset={-f * 1.5} />
+                <circle cx={x2} cy={y2} r={4} fill="rgba(255,80,40,0.5)" />
+              </g>
+            );
+          })}
+
+          {/* 战役脉冲点 */}
+          {BATTLES.map((b, i) => {
+            if (f < b.f) return null;
+            const pop = spring({ frame: f - b.f, config: { damping: 10, stiffness: 140 }, durationInFrames: 18 });
+            const pulse = 0.5 + 0.5 * Math.sin(f * 0.12 + i * 1.3);
+            return (
+              <g key={`bt${i}`} opacity={Math.min(1, pop * 1.5)}>
+                {/* 脉冲环 */}
+                <circle cx={b.x} cy={b.y} r={14 + pulse * 10} fill="none" stroke="#ff4422" strokeWidth={2} opacity={0.4} />
+                <circle cx={b.x} cy={b.y} r={22 + pulse * 16} fill="none" stroke="#ff4422" strokeWidth={1} opacity={0.18} />
+                {/* 核心点 */}
+                <circle cx={b.x} cy={b.y} r={6} fill="#ff4422" filter="url(#glowR)" />
+                {/* 标签 */}
+                <text x={b.x + 18} y={b.y + 6} fill="#ffcc99" fontSize={22} fontWeight={700} fontFamily={F}>{b.name}</text>
+              </g>
+            );
+          })}
+
+          {/* 地区名 */}
+          {REGIONS.map((r) => {
+            const cf = CONQUEST[r.id] || 99999;
+            const conquered = f >= cf;
+            return (
+              <text key={`lb${r.id}`}
+                x={r.labelX} y={r.labelY}
+                textAnchor="middle"
+                fill={conquered ? "rgba(255,120,80,0.4)" : "rgba(120,160,220,0.28)"}
+                fontSize={28} fontWeight={700} fontFamily={F}
+              >{r.name}</text>
+            );
+          })}
+        </svg>
       </div>
     </div>
   );
@@ -293,7 +511,6 @@ const EventCard = () => {
   );
 };
 
-/* ========== 水印 ========== */
 const Watermark = () => (
   <>
     <div style={{ position: "absolute", top: 28, right: 50, fontFamily: F, fontSize: 20, color: "rgba(255,255,255,0.18)", letterSpacing: 2 }}>@卫多洛雷</div>
@@ -312,7 +529,6 @@ const TimelineBar = () => {
   );
 };
 
-/* ========== 开场 ========== */
 const SceneIntro = () => {
   const f = useCurrentFrame();
   const t1 = interpolate(f, [15, 55], [0, 1], clamp);
@@ -327,7 +543,6 @@ const SceneIntro = () => {
   );
 };
 
-/* ========== 结尾 ========== */
 const SceneOutro = () => {
   const f = useCurrentFrame();
   const t1 = interpolate(f, [2085, 2125], [0, 1], clamp);
@@ -342,7 +557,6 @@ const SceneOutro = () => {
   );
 };
 
-/* ========== 粒子 ========== */
 const Ambient = () => {
   const f = useCurrentFrame();
   return (
