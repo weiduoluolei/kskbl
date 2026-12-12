@@ -1,617 +1,479 @@
-// src/Root.jsx — 黑洞科普 · 复古科学海报风格
-// 风格：暖色纸面 + 扁平几何 + 放射射线 + 复古印刷质感（零暗底、零粒子、零蓝光）
+// src/Root.jsx — 纸片微缩世界 · 测试视频
+// 风格：手工剪纸微缩景观（Paper Diorama）
+// 暖色纸面 + 层叠纸片 + 投影 + 视差景深 + 真实空间
 
 import * as Remotion from "remotion";
 import React from "react";
 
 const {
-  AbsoluteFill,
-  Audio: RemotionAudio,
-  Composition,
-  Sequence,
-  interpolate,
-  spring: _spring,
-  useCurrentFrame,
-  registerRoot,
-  delayRender,
-  continueRender,
+  AbsoluteFill, Composition, Sequence, interpolate,
+  spring: _spring, useCurrentFrame,
+  registerRoot, delayRender, continueRender,
 } = Remotion;
 
 const spring = (o) => _spring({ fps: 30, ...o });
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" };
 
-if (typeof document !== "undefined" && !document.getElementById("rf")) {
+if (typeof document !== "undefined" && !document.getElementById("pdf")) {
   const st = document.createElement("style");
-  st.id = "rf";
-  st.textContent = "@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&family=Noto+Serif+SC:wght@400;700;900&display=swap');";
+  st.id = "pdf";
+  st.textContent = '@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;700;900&display=swap");';
   document.head.appendChild(st);
 }
 
-const F = '"Noto Serif SC","Noto Sans SC",serif';
-const FS = '"Noto Sans SC","Noto Serif SC",sans-serif';
-const clampObj = { extrapolateLeft: "clamp", extrapolateRight: "clamp" };
-const TOTAL = 2250;
+const F = '"Noto Sans SC","Noto Sans CJK SC",sans-serif';
+const TOTAL = 750;
 
-/* ========== 复古调色板 ========== */
-const P = {
-  cream: "#f2e8d5",      // 纸面底色
-  cream2: "#e8dcc8",     // 纸面深一档
-  brown: "#3b2314",      // 深棕（文字/线条）
-  brown2: "#5c3a22",     // 中棕
-  orange: "#c45a28",     // 烧橙
-  orange2: "#e07840",    // 亮橙
-  teal: "#1a7a6a",       // 青绿
-  teal2: "#2aa88e",      // 亮青绿
-  mustard: "#d4a017",    // 芥末黄
-  mustard2: "#e8bc3c",   // 亮黄
-  brick: "#8b2500",      // 砖红
-  navy: "#1e2d4a",       // 深海军蓝
-  peach: "#e8a87c",      // 浅桃
-  warmGray: "#a08c70",   // 暖灰
+/* ====== 纸片配色（温暖、饱和，像真实彩色卡纸） ====== */
+const PC = {
+  wall: "#F5E6C8", wallD: "#EDDCBA",
+  wood: "#8B7355", woodL: "#D2B48C", woodD: "#6B5335",
+  red: "#CD5C5C", redL: "#E8A0A0",
+  sky: "#87CEEB", skyL: "#B0D4E8",
+  sun: "#FFD700", warm: "#FFE4B5",
+  green: "#228B22", greenL: "#32CD32", greenD: "#2D8B37",
+  g1: "#B8C4D0", g2: "#A0B0C0", g3: "#C0CCD8",
+  orange: "#E8A070", teal: "#70B8A0", pink: "#D0A0C0",
+  shop: "#D4736A", street: "#7A7A7A", walk: "#A8A8A8",
+  cream: "#FFF8DC", white: "#FFFFFF",
 };
 
-/* ========== 音效 ========== */
-let AC = null;
-const getCtx = () => { if (!AC) { const W = typeof window !== "undefined" ? window : globalThis; AC = W.AudioContext || W.webkitAudioContext; } return AC ? new AC() : null; };
-const toWav = (buf) => {
-  const nc = buf.numberOfChannels, len = buf.length * nc * 2, ab = new ArrayBuffer(44 + len), dv = new DataView(ab);
-  const ws = (o, s) => { for (let k = 0; k < s.length; k++) dv.setUint8(o + k, s.charCodeAt(k)); };
-  ws(0, "RIFF"); dv.setUint32(4, 36 + len, true); ws(8, "WAVE"); ws(12, "fmt ");
-  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, nc, true);
-  dv.setUint32(24, buf.sampleRate, true); dv.setUint32(28, buf.sampleRate * nc * 2, true);
-  dv.setUint16(32, nc * 2, true); dv.setUint16(34, 16, true); ws(36, "data"); dv.setUint32(40, len, true);
-  let off = 44; const ch = []; for (let c = 0; c < nc; c++) ch.push(buf.getChannelData(c));
-  for (let i = 0; i < buf.length; i++) for (let c = 0; c < nc; c++) { const s = Math.max(-1, Math.min(1, ch[c][i])); dv.setInt16(off, s < 0 ? s * 32768 : s * 32767, true); off += 2; }
-  let bin = ""; const bytes = new Uint8Array(ab);
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return "data:audio/wav;base64," + btoa(bin);
-};
-const build = (sec, fn) => { const ctx = getCtx(); if (!ctx) return ""; const sr = ctx.sampleRate; const buf = ctx.createBuffer(1, Math.floor(sr * sec), sr); const d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = fn(i / sr, i); const uri = toWav(buf); ctx.close(); return uri; };
-const nz = (i) => ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1 * 2 - 1;
-const sndPop = build(0.25, (t) => Math.sin(2 * Math.PI * (600 + 400 * Math.exp(-t * 12)) * t) * 0.35 * Math.exp(-t * 12) + Math.sin(2 * Math.PI * 220 * t) * 0.15 * Math.exp(-t * 8));
-const sndWhoosh = build(0.6, (t) => nz(Math.floor(t * 22050)) * Math.exp(-t * 6) * 0.22 * (1 + Math.sin(t * 18)));
-const sndDrum = build(0.8, (t) => Math.sin(2 * Math.PI * 50 * t) * 0.35 * Math.exp(-t * 4) + nz(Math.floor(t * 8000)) * 0.12 * Math.exp(-t * 6));
-const sndTwinkle = build(0.4, (t) => (Math.sin(2 * Math.PI * 1200 * t) + Math.sin(2 * Math.PI * 1800 * t) * 0.5) * 0.15 * Math.exp(-t * 8));
+/* ====== 纸片投影函数 ====== */
+const sh = (d) => `drop-shadow(${d * 3}px ${d * 4}px ${d * 8}px rgba(120,72,30,${0.10 + d * 0.03}))`;
 
-/* ========== 纸面纹理（暖色调噪点，非蓝调） ========== */
-const PaperTexture = () => (
-  <AbsoluteFill style={{
-    pointerEvents: "none",
-    opacity: 0.06,
-    backgroundImage: 'url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'200\' height=\'200\'><filter id=\'n\'><feTurbulence type=\'fractalNoise\' baseFrequency=\'0.65\' numOctaves=\'3\'/></filter><rect width=\'200\' height=\'200\' filter=\'url(%23n)\' opacity=\'0.8\'/></svg>")',
-    backgroundSize: "300px 300px",
-    mixBlendMode: "multiply",
-  }} />
-);
-
-/* ========== 放射太阳射线（复古核心元素） ========== */
-const Sunburst = ({ cx = 960, cy = 540, count = 24, color1 = "rgba(196,90,40,0.12)", color2 = "rgba(212,160,23,0.08)", rot = 0, size = 2800 }) => {
-  const f = useCurrentFrame();
-  return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none" }}>
-      <div style={{
-        position: "absolute", left: cx, top: cy, width: 0, height: 0,
-      }}>
-        {Array.from({ length: count }).map((_, i) => {
-          const angle = (i / count) * 360 + rot + f * 0.08;
-          return (
-            <div key={i} style={{
-              position: "absolute",
-              left: -size, top: -18,
-              width: size * 2, height: 36,
-              transform: `rotate(${angle}deg)`,
-              transformOrigin: `${size}px 18px`,
-              background: `linear-gradient(90deg, transparent 0%, ${i % 2 ? color1 : color2} 30%, ${i % 2 ? color1 : color2} 70%, transparent 100%)`,
-              borderRadius: 4,
-            }} />
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
-/* ========== 装饰性几何图案 ========== */
-const RetroFrame = ({ color = P.brown, inset = 30, dash = false }) => (
-  <div style={{
-    position: "absolute", inset, border: `4px solid ${color}`, borderRadius: 12,
-    borderStyle: dash ? "dashed" : "solid",
-    pointerEvents: "none", opacity: 0.35,
-  }} />
-);
-
-const CornerDeco = ({ color = P.orange }) => (
+/* ====== 全局纸质氛围叠加 ====== */
+const PaperFX = () => (
   <>
-    {[[30, 30], [1860, 30], [30, 1020], [1860, 1020]].map(([x, y], i) => (
-      <div key={i} style={{
-        position: "absolute", left: x, top: y, width: 32, height: 32,
-        borderLeft: `4px solid ${color}`, borderTop: `4px solid ${color}`,
-        transform: `rotate(${i * 90}deg)`, opacity: 0.45,
-      }} />
-    ))}
+    {/* 纸纹噪点 */}
+    <AbsoluteFill style={{
+      pointerEvents: "none", opacity: 0.05, mixBlendMode: "multiply",
+      backgroundImage: 'url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'200\' height=\'200\'><filter id=\'n\'><feTurbulence type=\'fractalNoise\' baseFrequency=\'0.7\' numOctaves=\'3\'/></filter><rect width=\'200\' height=\'200\' filter=\'url(%23n)\' opacity=\'0.7\'/></svg>")',
+      backgroundSize: "260px 260px",
+    }} />
+    {/* 暖光（模拟台灯/日光照在纸模型上） */}
+    <AbsoluteFill style={{ pointerEvents: "none", background: "radial-gradient(ellipse at 72% 28%, rgba(255,240,200,0.13), transparent 62%)" }} />
+    {/* 暖色暗角（绝非黑色） */}
+    <AbsoluteFill style={{ pointerEvents: "none", background: "radial-gradient(ellipse at center, transparent 52%, rgba(120,72,30,0.12) 100%)" }} />
+    {/* 纸张受光面/背光面 */}
+    <AbsoluteFill style={{ pointerEvents: "none", background: "linear-gradient(135deg, rgba(255,255,255,0.05) 0%, transparent 35%, transparent 65%, rgba(90,55,20,0.04) 100%)" }} />
   </>
 );
 
-const HalftoneDots = ({ color = "rgba(196,90,40,0.12)", size = 14, spacing = 22 }) => (
-  <AbsoluteFill style={{
-    backgroundImage: `radial-gradient(circle, ${color} 1.5px, transparent 1.5px)`,
-    backgroundSize: `${spacing}px ${spacing}px`,
-    pointerEvents: "none",
-  }} />
+/* ====== 纸片层包装器（核心：每层都有投影+视差） ====== */
+const PL = ({ children, s = 1, t = "" }) => (
+  <div style={{ position: "absolute", inset: 0, transform: t, filter: sh(s) }}>{children}</div>
 );
 
-/* ========== 复古徽章 ========== */
-const RetroBadge = ({ text, color = P.orange, textColor = P.cream, size = 36 }) => {
+/* =============================================
+   场景一：纸片卧室
+   ============================================= */
+const SceneBedroom = () => {
   const f = useCurrentFrame();
-  return (
-    <div style={{
-      display: "inline-block",
-      padding: "10px 32px",
-      background: color,
-      color: textColor,
-      fontFamily: FS,
-      fontWeight: 900,
-      fontSize: size,
-      letterSpacing: 4,
-      borderRadius: 6,
-      border: `3px solid ${P.brown}`,
-      boxShadow: `4px 4px 0 ${P.brown}`,
-    }}>{text}</div>
-  );
-};
+  const cx = interpolate(f, [0, 250], [0, -100], clamp);
+  const sway = Math.sin(f * 0.05) * 8;
+  const glow = 0.10 + 0.05 * Math.sin(f * 0.08);
 
-/* ========== 场景 1：封面海报 ========== */
-const SceneCover = () => {
-  const f = useCurrentFrame();
-  const rise = spring({ frame: f - 8, config: { damping: 13, stiffness: 80 }, durationInFrames: 50 });
-  const subO = interpolate(f, [60, 100], [0, 1], clampObj);
-  const decoO = interpolate(f, [30, 70], [0, 1], clampObj);
   return (
-    <AbsoluteFill style={{ background: P.cream }}>
-      <Sunburst cx={960} cy={520} count={32} color1="rgba(196,90,40,0.10)" color2="rgba(212,160,23,0.07)" />
-      <HalftoneDots />
-      <RetroFrame />
-      <CornerDeco />
-      {/* 中央黑洞图形 */}
-      <svg width={500} height={500} style={{ position: "absolute", left: 710, top: 260, opacity: decoO }}>
-        <circle cx={250} cy={250} r={160} fill={P.navy} />
-        <circle cx={250} cy={250} r={160} fill="none" stroke={P.orange} strokeWidth={12} />
-        <circle cx={250} cy={250} r={130} fill="none" stroke={P.mustard} strokeWidth={4} strokeDasharray="16 12" />
-        <circle cx={250} cy={250} r={100} fill="none" stroke={P.teal} strokeWidth={3} strokeDasharray="8 8" />
-        {/* 吸积盘 */}
-        <ellipse cx={250} cy={250} rx={210} ry={35} fill="none" stroke={P.orange2} strokeWidth={8} opacity={0.7} />
-        <ellipse cx={250} cy={250} rx={195} ry={28} fill="none" stroke={P.mustard2} strokeWidth={5} opacity={0.5} />
-      </svg>
-      {/* 标题 */}
-      <div style={{
-        position: "absolute", top: 780, width: 1920, textAlign: "center",
-        opacity: rise, transform: `translateY(${(1 - rise) * 50}px)`,
-      }}>
-        <div style={{
-          fontFamily: F, fontWeight: 900, fontSize: 120, color: P.brown, letterSpacing: 20,
-        }}>黑洞</div>
-        <div style={{ marginTop: 12, opacity: subO }}>
-          <RetroBadge text="BLACK HOLE" color={P.orange} size={28} />
-        </div>
-        <div style={{ fontFamily: FS, fontSize: 30, color: P.brown2, marginTop: 24, letterSpacing: 10, opacity: subO }}>
-          宇宙中最神秘的存在
-        </div>
-      </div>
+    <AbsoluteFill style={{ background: PC.wall }}>
+      {/* --- 后层：墙面+壁纸纹 --- */}
+      <PL s={0} t={`translateX(${cx * 0.15}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          <defs>
+            <pattern id="wp1" width="52" height="52" patternUnits="userSpaceOnUse">
+              <circle cx="26" cy="26" r="2.2" fill="rgba(180,150,110,0.10)" />
+            </pattern>
+          </defs>
+          <rect x="-200" width="2520" height="1080" fill={PC.wall} />
+          <rect x="-200" width="2520" height="1080" fill="url(#wp1)" />
+          {/* 顶部装饰线 */}
+          <rect x="-200" width="2520" height="14" fill={PC.woodL} />
+          <rect x="-200" y="14" width="2520" height="3" fill={PC.wood} opacity="0.35" />
+          {/* 踢脚线 */}
+          <rect x="-200" y="768" width="2520" height="32" fill={PC.wood} />
+          <rect x="-200" y="800" width="2520" height="4" fill={PC.woodD} opacity="0.5" />
+        </svg>
+      </PL>
+
+      {/* --- 中后层：窗户+窗帘 --- */}
+      <PL s={1} t={`translateX(${cx * 0.42}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          {/* 窗框 */}
+          <rect x="650" y="100" width="420" height="520" fill={PC.wood} rx="5" />
+          <rect x="670" y="120" width="380" height="480" fill={PC.sky} rx="2" />
+          <rect x="670" y="120" width="380" height="235" fill={PC.skyL} rx="2" />
+          {/* 窗外太阳 */}
+          <circle cx="900" cy="210" r="48" fill={PC.sun} opacity="0.5" />
+          {/* 窗格 */}
+          <rect x="852" y="120" width="10" height="480" fill={PC.wood} />
+          <rect x="670" y="352" width="380" height="10" fill={PC.wood} />
+          {/* 窗台 */}
+          <rect x="628" y="615" width="464" height="18" fill={PC.woodL} rx="3" />
+          <rect x="628" y="633" width="464" height="4" fill={PC.wood} opacity="0.3" />
+          {/* 窗帘（纸片弯曲） */}
+          <path d={`M632,92 Q${618 + sway},300 632,618 L692,618 Q${678 + sway * 0.5},300 692,92 Z`} fill="#D4A574" opacity="0.82" />
+          <path d={`M1035,92 Q${1048 - sway},300 1035,618 L976,618 Q${990 - sway * 0.5},300 976,92 Z`} fill="#D4A574" opacity="0.82" />
+          {/* 光束 */}
+          <polygon points="682,622 588,1080 1172,1080 1046,622" fill="rgba(255,248,220,0.065)" />
+        </svg>
+      </PL>
+
+      {/* --- 中前层：地板+地毯 --- */}
+      <PL s={0.5} t={`translateX(${cx * 0.68}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          <rect x="-200" y="804" width="2520" height="276" fill={PC.woodL} />
+          {/* 木板缝隙 */}
+          {[848, 896, 944, 992, 1040].map(y => (
+            <line key={y} x1="-200" y1={y} x2="2320" y2={y} stroke={PC.wood} strokeWidth="1.2" opacity="0.22" />
+          ))}
+          {/* 竖向拼缝 */}
+          {[180, 480, 780, 1080, 1380, 1680, 1980].map(x => (
+            <line key={x} x1={x} y1="804" x2={x} y2="1080" stroke={PC.wood} strokeWidth="0.8" opacity="0.12" />
+          ))}
+          {/* 地毯 */}
+          <ellipse cx="960" cy="915" rx="310" ry="62" fill="#C4A882" opacity="0.38" />
+          <ellipse cx="960" cy="915" rx="248" ry="48" fill="#DEB887" opacity="0.48" />
+          <ellipse cx="960" cy="915" rx="175" ry="32" fill={PC.woodL} opacity="0.35" />
+        </svg>
+      </PL>
+
+      {/* --- 前层：家具+小物件 --- */}
+      <PL s={1.5} t={`translateX(${cx * 1.05}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          {/* ===== 床 ===== */}
+          <rect x="1280" y="310" width="420" height="240" fill={PC.wood} rx="8" />
+          <rect x="1296" y="326" width="388" height="196" fill={PC.woodD} rx="5" opacity="0.25" />
+          {/* 折痕 */}
+          <line x1="1490" y1="312" x2="1490" y2="548" stroke="rgba(255,255,255,0.08)" strokeWidth="1" />
+          {/* 床垫 */}
+          <rect x="1300" y="440" width="380" height="180" fill={PC.cream} rx="5" />
+          {/* 被子 */}
+          <rect x="1300" y="488" width="380" height="128" fill={PC.red} rx="3" />
+          <rect x="1300" y="488" width="380" height="10" fill={PC.redL} rx="3" opacity="0.4" />
+          {/* 枕头 */}
+          <rect x="1350" y="450" width="140" height="54" fill="#FFF0E0" rx="16" />
+          <rect x="1358" y="458" width="124" height="38" fill="white" rx="12" opacity="0.45" />
+          {/* 床脚 */}
+          <rect x="1295" y="616" width="390" height="10" fill={PC.woodD} rx="2" />
+
+          {/* ===== 书桌 ===== */}
+          <rect x="180" y="510" width="380" height="16" fill={PC.wood} rx="2" />
+          <rect x="195" y="526" width="12" height="190" fill={PC.woodD} />
+          <rect x="530" y="526" width="12" height="190" fill={PC.woodD} />
+          {/* 抽屉柜 */}
+          <rect x="340" y="526" width="115" height="115" fill={PC.woodL} rx="3" />
+          <rect x="350" y="536" width="95" height="42" fill={PC.wood} rx="2" />
+          <rect x="350" y="588" width="95" height="42" fill={PC.wood} rx="2" />
+          <circle cx="398" cy="558" r="4.5" fill={PC.woodD} />
+          <circle cx="398" cy="610" r="4.5" fill={PC.woodD} />
+
+          {/* ===== 书架 ===== */}
+          <rect x="720" y="220" width="190" height="335" fill={PC.wood} rx="4" />
+          <rect x="730" y="310" width="170" height="5" fill={PC.woodD} />
+          <rect x="730" y="405" width="170" height="5" fill={PC.woodD} />
+          <rect x="730" y="500" width="170" height="5" fill={PC.woodD} />
+          {/* 书本 */}
+          {[[735,238,22,72,"#CD5C5C"],[760,245,18,65,"#4682B4"],[781,232,25,78,"#6B8E23"],[809,240,20,70,"#DAA520"],[832,236,24,74,"#8B4513"],
+            [738,325,20,80,"#20B2AA"],[761,332,22,73,"#DC143C"],[786,328,18,77,"#FF8C00"]].map(([x,y,w,h,c],i) => (
+            <rect key={i} x={x} y={y} width={w} height={h} fill={c} rx="1" />
+          ))}
+          <circle cx="770" cy="478" r="16" fill={PC.green} />
+          <rect x="815" y="458" width="30" height="42" fill="#CD853F" rx="2" />
+
+          {/* ===== 台灯 ===== */}
+          <rect x="278" y="458" width="8" height="52" fill="#666" />
+          <path d="M256,458 L312,458 L302,415 L266,415 Z" fill="#CD853F" />
+          <circle cx="282" cy="413" r="5" fill={PC.warm} />
+          <circle cx="282" cy="435" r="38" fill={`rgba(255,228,181,${glow})`} />
+
+          {/* ===== 绿植 ===== */}
+          <rect x="580" y="482" width="36" height="38" fill="#CD853F" rx="3" />
+          <circle cx="598" cy="448" r="25" fill={PC.green} />
+          <circle cx="580" cy="468" r="18" fill={PC.greenL} />
+          <circle cx="618" cy="462" r="16" fill={PC.green} opacity="0.8" />
+
+          {/* ===== 桌上书本 ===== */}
+          <rect x="195" y="488" width="60" height="22" fill="#4682B4" rx="2" />
+          <rect x="200" y="475" width="52" height="14" fill="#CD5C5C" rx="2" />
+        </svg>
+      </PL>
     </AbsoluteFill>
   );
 };
 
-/* ========== 场景 2：什么是黑洞 ========== */
-const SceneWhat = () => {
+/* =============================================
+   场景二：纸片城市大街
+   ============================================= */
+const SceneCity = () => {
   const f = useCurrentFrame();
-  const t1 = spring({ frame: f - 5, config: { damping: 13, stiffness: 80 }, durationInFrames: 45 });
-  return (
-    <AbsoluteFill style={{ background: P.cream2 }}>
-      <Sunburst cx={1400} cy={450} count={20} color1="rgba(26,122,106,0.08)" color2="rgba(196,90,40,0.06)" />
-      <HalftoneDots color="rgba(58,35,20,0.08)" spacing={18} />
-      <RetroFrame color={P.teal} />
-      {/* 左侧图解 */}
-      <svg width={800} height={700} style={{ position: "absolute", left: 100, top: 180 }}>
-        {/* 引力井 */}
-        {[0, 1, 2, 3, 4].map((i) => {
-          const r = 280 - i * 52;
-          const o = 0.25 + i * 0.15;
-          return <ellipse key={i} cx={350} cy={350} rx={r} ry={r * 0.55} fill="none" stroke={P.navy} strokeWidth={2.5} opacity={o} />;
-        })}
-        {/* 中心黑洞 */}
-        <ellipse cx={350} cy={350} rx={45} ry={25} fill={P.navy} />
-        <ellipse cx={350} cy={350} rx={45} ry={25} fill="none" stroke={P.orange} strokeWidth={3} />
-        {/* 吸积盘 */}
-        <ellipse cx={350} cy={350} rx={280} ry={48} fill="none" stroke={P.orange2} strokeWidth={6} opacity={0.6} strokeDasharray="20 10" />
-        {/* 标注 */}
-        <text x={350} y={260} textAnchor="middle" fill={P.brown} fontSize={22} fontWeight={700} fontFamily={FS}>事件视界</text>
-        <line x1={350} y1={275} x2={350} y2={318} stroke={P.brown} strokeWidth={2} strokeDasharray="6 4" />
-        <text x={350} y={440} textAnchor="middle" fill={P.brown} fontSize={22} fontWeight={700} fontFamily={FS}>奇点</text>
-        <line x1={350} y1={420} x2={350} y2={380} stroke={P.brown} strokeWidth={2} strokeDasharray="6 4" />
-        {/* 引力箭头 */}
-        {Array.from({ length: 8 }).map((_, i) => {
-          const a = (i / 8) * Math.PI * 2;
-          const x1 = 350 + Math.cos(a) * 260;
-          const y1 = 350 + Math.sin(a) * 145;
-          const x2 = 350 + Math.cos(a) * 80;
-          const y2 = 350 + Math.sin(a) * 44;
-          return (
-            <line key={i} x1={x1} y1={y1} x2={x2} y2={y2}
-              stroke={P.teal} strokeWidth={2.5} opacity={0.4}
-              markerEnd="url(#arrT)" />
-          );
-        })}
-        <defs>
-          <marker id="arrT" viewBox="0 0 10 10" refX={5} refY={5} markerWidth={5} markerHeight={5} orient="auto">
-            <path d="M 0 0 L 10 5 L 0 10 Z" fill={P.teal} />
-          </marker>
-        </defs>
-      </svg>
-      {/* 右侧文字 */}
-      <div style={{ position: "absolute", right: 120, top: 260, width: 800, opacity: t1, transform: `translateX(${(1 - t1) * 40}px)` }}>
-        <RetroBadge text="定义" color={P.teal} size={28} />
-        <div style={{ fontFamily: F, fontWeight: 900, fontSize: 52, color: P.brown, marginTop: 24, lineHeight: 1.6 }}>
-          引力强到连光都无法逃脱
-        </div>
-        <div style={{ fontFamily: FS, fontSize: 30, color: P.brown2, marginTop: 24, lineHeight: 2.0 }}>
-          当恒星质量足够大，死亡时物质坍缩到极小体积，
-          引力变得极其强大，形成一个连光都跑不掉的"深渊"。
-        </div>
-        <div style={{ marginTop: 28, fontFamily: FS, fontSize: 26, color: P.orange, fontWeight: 700, lineHeight: 2.0, background: "rgba(196,90,40,0.08)", padding: "16px 24px", borderRadius: 8, border: `2px dashed ${P.orange}` }}>
-          事件视界 = 不归点，跨过就回不来了
-        </div>
-      </div>
-    </AbsoluteFill>
-  );
-};
+  const cx = interpolate(f, [0, 250], [0, -155], clamp);
+  const drift = f * 0.35;
 
-/* ========== 场景 3：恒星坍缩 ========== */
-const SceneCollapse = () => {
-  const f = useCurrentFrame();
-  const collapse = interpolate(f, [40, 160], [0, 1], clampObj);
-  const starR = 140 * (1 - collapse * 0.72);
-  const ringR = 140 + collapse * 60;
   return (
-    <AbsoluteFill style={{ background: P.cream }}>
-      <Sunburst cx={960} cy={480} count={28} color1="rgba(212,160,23,0.10)" color2="rgba(196,90,40,0.07)" rot={f * 0.15} />
-      <HalftoneDots color="rgba(196,90,40,0.07)" spacing={20} />
-      <RetroFrame color={P.orange} dash />
-      <div style={{ position: "absolute", top: 60, width: 1920, textAlign: "center" }}>
-        <RetroBadge text="恒星的死亡" color={P.orange} size={32} />
-      </div>
-      <svg width={1920} height={800} style={{ position: "absolute", top: 160 }}>
-        {/* 阶段标签 */}
-        {["大质量恒星", "核心坍缩", "超新星爆发", "黑洞诞生"].map((s, i) => {
-          const x = 300 + i * 420;
-          const active = collapse >= i * 0.25 && collapse < (i + 1) * 0.25 + 0.05;
-          return (
-            <text key={i} x={x} y={680} textAnchor="middle"
-              fill={active ? P.orange : P.warmGray} fontSize={24} fontWeight={700} fontFamily={FS}>
-              {s}
-            </text>
-          );
-        })}
-        {/* 阶段圆圈 */}
-        {[0, 1, 2, 3].map((i) => {
-          const x = 300 + i * 420;
-          const r = i < 2 ? starR + (2 - i) * 25 : i === 2 ? ringR * 0.5 : 55;
-          const fill = i === 3 ? P.navy : i === 2 ? P.orange : P.mustard;
-          const active = collapse >= i * 0.22;
-          return (
-            <g key={i} opacity={active ? 1 : 0.3}>
-              <circle cx={x} cy={360} r={r} fill={fill} opacity={active ? 0.75 : 0.3} />
-              <circle cx={x} cy={360} r={r} fill="none" stroke={P.brown} strokeWidth={3} opacity={0.6} />
-              {i === 2 && active && (
-                <>
-                  {Array.from({ length: 10 }).map((_, j) => {
-                    const a = (j / 10) * Math.PI * 2 + f * 0.02;
-                    const d = r + 30 + Math.sin(f * 0.1 + j) * 15;
-                    return <circle key={j} cx={x + Math.cos(a) * d} cy={360 + Math.sin(a) * d} r={4} fill={P.orange2} />;
-                  })}
-                </>
-              )}
-              {i === 3 && active && (
-                <>
-                  <ellipse cx={x} cy={360} rx={90} ry={18} fill="none" stroke={P.mustard2} strokeWidth={4} opacity={0.6} />
-                  <ellipse cx={x} cy={360} rx={115} ry={25} fill="none" stroke={P.orange2} strokeWidth={3} opacity={0.4} />
-                </>
+    <AbsoluteFill style={{ background: PC.sky }}>
+      {/* --- 天空层 --- */}
+      <PL s={0} t={`translateX(${cx * 0.1}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          <defs>
+            <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#7EC8E3" /><stop offset="100%" stopColor={PC.skyL} />
+            </linearGradient>
+          </defs>
+          <rect x="-200" width="2520" height="730" fill="url(#sg)" />
+          {/* 太阳 */}
+          <circle cx="1700" cy="128" r="78" fill={PC.sun} opacity="0.7" />
+          <circle cx="1700" cy="128" r="58" fill="#FFF4C0" opacity="0.55" />
+          {Array.from({ length: 12 }).map((_, i) => {
+            const a = (i / 12) * Math.PI * 2 + f * 0.004;
+            return <line key={i} x1={1700 + Math.cos(a) * 88} y1={128 + Math.sin(a) * 88} x2={1700 + Math.cos(a) * 122} y2={128 + Math.sin(a) * 122} stroke={PC.sun} strokeWidth="3" opacity="0.28" strokeLinecap="round" />;
+          })}
+          {/* 云朵 */}
+          <g transform={`translate(${(drift % 2500) - 300},0)`}>
+            <ellipse cx="300" cy="168" rx="92" ry="30" fill={PC.white} opacity="0.8" />
+            <ellipse cx="352" cy="155" rx="72" ry="26" fill={PC.white} opacity="0.8" />
+          </g>
+          <g transform={`translate(${((drift * 0.65 + 1100) % 2500) - 300},0)`}>
+            <ellipse cx="500" cy="112" rx="82" ry="28" fill={PC.white} opacity="0.6" />
+            <ellipse cx="548" cy="102" rx="62" ry="22" fill={PC.white} opacity="0.6" />
+          </g>
+        </svg>
+      </PL>
+
+      {/* --- 远景楼群 --- */}
+      <PL s={0.5} t={`translateX(${cx * 0.35}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          {[[140,310,185,510,PC.g1],[375,245,205,575,PC.g2],[630,365,155,455,PC.g3],[1195,275,195,545,PC.g1],[1435,345,165,475,PC.g2],[1645,295,185,525,PC.g1]].map(([x,y,w,h,c],i) => (
+            <g key={i}>
+              <rect x={x} y={y} width={w} height={h} fill={c} />
+              {Array.from({ length: Math.floor((h - 30) / 52) }).map((_, j) =>
+                Array.from({ length: Math.floor((w - 30) / 52) }).map((_, k) => (
+                  <rect key={`${j}-${k}`} x={x + 14 + k * 52} y={y + 18 + j * 52} width={30} height={30} fill={PC.white} opacity="0.3" />
+                ))
               )}
             </g>
-          );
-        })}
-        {/* 箭头 */}
-        {[0, 1, 2].map((i) => (
-          <text key={`a${i}`} x={510 + i * 420} y={372} textAnchor="middle" fill={P.brown2} fontSize={38} fontWeight={700}>→</text>
-        ))}
-      </svg>
+          ))}
+        </svg>
+      </PL>
+
+      {/* --- 近景楼+商铺 --- */}
+      <PL s={1.2} t={`translateX(${cx * 0.7}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          {/* 彩色建筑 */}
+          <rect x="820" y="175" width="220" height="655" fill={PC.orange} />
+          {Array.from({ length: 9 }).map((_, i) => Array.from({ length: 3 }).map((_, j) => (
+            <rect key={`${i}-${j}`} x={845 + j * 63} y={208 + i * 64} width={43} height={43} fill="#FFF0D0" opacity="0.5" />
+          )))}
+          <path d="M812,418 L1048,418 L1038,383 L822,383 Z" fill="#8B4513" />
+
+          <rect x="1090" y="215" width="200" height="615" fill={PC.teal} />
+          {Array.from({ length: 8 }).map((_, i) => Array.from({ length: 2 }).map((_, j) => (
+            <rect key={`${i}-${j}`} x={1115 + j * 83} y={248 + i * 68} width={48} height={43} fill="#D0F0E0" opacity="0.45" />
+          )))}
+
+          {/* 商铺 1 */}
+          <rect x="200" y="515" width="320" height="315" fill={PC.shop} />
+          <path d="M188,515 L532,515 L518,476 L202,476 Z" fill="#8B4513" />
+          <rect x="210" y="476" width="310" height="8" fill="#A0522D" />
+          <rect x="230" y="562" width="115" height="138" fill={PC.sky} opacity="0.42" rx="2" />
+          <rect x="375" y="562" width="110" height="138" fill={PC.sky} opacity="0.42" rx="2" />
+          <rect x="328" y="612" width="66" height="218" fill={PC.woodD} rx="2" />
+          <circle cx="382" cy="715" r="4" fill={PC.sun} />
+          <rect x="232" y="524" width="256" height="32" fill={PC.woodL} rx="3" />
+
+          {/* 商铺 2 */}
+          <rect x="1348" y="478" width="282" height="352" fill={PC.pink} />
+          <path d="M1338,478 L1642,478 L1628,443 L1352,443 Z" fill="#8B4513" />
+          <rect x="1378" y="516" width="96" height="118" fill={PC.sky} opacity="0.42" rx="2" />
+          <rect x="1510" y="516" width="86" height="118" fill={PC.sky} opacity="0.42" rx="2" />
+          <rect x="1428" y="578" width="66" height="252" fill={PC.woodD} rx="2" />
+        </svg>
+      </PL>
+
+      {/* --- 街面+前景 --- */}
+      <PL s={2} t={`translateX(${cx * 1.12}px)`}>
+        <svg width="2120" height="1080" viewBox="0 0 2120 1080">
+          {/* 人行道 */}
+          <rect x="-200" y="810" width="2520" height="52" fill={PC.walk} />
+          <rect x="-200" y="860" width="2520" height="3" fill="#999" />
+          {/* 马路 */}
+          <rect x="-200" y="863" width="2520" height="217" fill={PC.street} />
+          {Array.from({ length: 12 }).map((_, i) => (
+            <rect key={i} x={100 + i * 200} y="966" width="92" height="5" fill={PC.sun} opacity="0.45" rx="2" />
+          ))}
+
+          {/* 行道树 */}
+          <rect x="1538" y="582" width="28" height="228" fill="#8B4513" rx="3" />
+          <circle cx="1552" cy="532" r="82" fill={PC.green} />
+          <circle cx="1510" cy="572" r="58" fill={PC.greenL} />
+          <circle cx="1598" cy="558" r="62" fill={PC.green} opacity="0.82" />
+
+          {/* 路灯 */}
+          <rect x="1795" y="422" width="10" height="388" fill="#555" />
+          <circle cx="1800" cy="412" r="18" fill={PC.warm} opacity="0.6" />
+          <circle cx="1800" cy="412" r="28" fill="rgba(255,228,181,0.10)" />
+
+          {/* 小汽车 */}
+          <rect x="848" y="845" width="212" height="50" fill="#CD5C5C" rx="10" />
+          <rect x="888" y="815" width="132" height="35" fill="#CD5C5C" rx="8" />
+          <rect x="903" y="820" width="46" height="24" fill={PC.sky} rx="3" />
+          <rect x="958" y="820" width="46" height="24" fill={PC.sky} rx="3" />
+          <circle cx="893" cy="900" r="16" fill="#333" /><circle cx="893" cy="900" r="9" fill="#666" />
+          <circle cx="1023" cy="900" r="16" fill="#333" /><circle cx="1023" cy="900" r="9" fill="#666" />
+          <rect x="1055" y="862" width="10" height="14" fill={PC.warm} rx="2" />
+
+          {/* 行人 */}
+          <rect x="618" y="756" width="18" height="52" fill="#4682B4" rx="3" />
+          <circle cx="627" cy="740" r="12" fill="#FFDAB9" />
+          <rect x="613" y="808" width="7" height="48" fill="#333" rx="2" />
+          <rect x="632" y="808" width="7" height="48" fill="#333" rx="2" />
+
+          {/* 消防栓 */}
+          <rect x="1678" y="786" width="18" height="32" fill="#DC143C" rx="3" />
+          <rect x="1674" y="781" width="26" height="8" fill="#DC143C" rx="2" />
+          <circle cx="1687" cy="792" r="3.5" fill={PC.sun} />
+        </svg>
+      </PL>
     </AbsoluteFill>
   );
 };
 
-/* ========== 场景 4：事件视界 ========== */
-const SceneHorizon = () => {
+/* =============================================
+   场景三：纸片公园广场
+   ============================================= */
+const ScenePark = () => {
   const f = useCurrentFrame();
-  const enter = spring({ frame: f - 15, config: { damping: 12, stiffness: 75 }, durationInFrames: 50 });
-  const ballT = Math.min(1, Math.max(0, (f - 60) / 200));
+  const zoom = interpolate(f, [0, 250], [1.06, 1.0], clamp);
+
   return (
-    <AbsoluteFill style={{ background: P.cream2 }}>
-      <Sunburst cx={960} cy={540} count={20} color1="rgba(30,45,74,0.08)" color2="rgba(196,90,40,0.06)" rot={-f * 0.1} />
-      <HalftoneDots color="rgba(58,35,20,0.06)" spacing={16} />
-      <RetroFrame color={P.navy} />
-      <div style={{ position: "absolute", top: 55, width: 1920, textAlign: "center" }}>
-        <RetroBadge text="事件视界" color={P.navy} size={32} />
-      </div>
-      {/* 黑洞 + 光球 */}
-      <svg width={1920} height={850} style={{ position: "absolute", top: 170 }}>
-        {/* 吸积盘 */}
-        <ellipse cx={960} cy={400} rx={320} ry={55} fill="none" stroke={P.orange2} strokeWidth={8} opacity={0.5} strokeDasharray="24 12" />
-        <ellipse cx={960} cy={400} rx={280} ry={45} fill="none" stroke={P.mustard2} strokeWidth={5} opacity={0.4} />
-        {/* 黑洞 */}
-        <circle cx={960} cy={400} r={130} fill={P.navy} />
-        <circle cx={960} cy={400} r={130} fill="none" stroke={P.orange} strokeWidth={5} />
-        <circle cx={960} cy={400} r={160} fill="none" stroke={P.orange} strokeWidth={2} strokeDasharray="12 8" opacity={0.4} />
-        {/* 光球被吞噬 */}
-        {ballT > 0 && (
-          <g>
-            <circle
-              cx={960 - 350 + ballT * 350}
-              cy={400}
-              r={22 - ballT * 10}
-              fill={P.mustard2}
-              opacity={ballT > 0.7 ? (1 - ballT) * 3.3 : 1}
-            />
-            {/* 光线弯曲 */}
-            {ballT > 0.3 && Array.from({ length: 6 }).map((_, i) => {
-              const a = (i / 6) * Math.PI * 2;
-              const d = 30 + ballT * 50;
-              return (
-                <line key={i}
-                  x1={960 - 350 + ballT * 350 + Math.cos(a) * d}
-                  y1={400 + Math.sin(a) * d * 0.5}
-                  x2={960 - 350 + ballT * 350 + Math.cos(a) * d * 1.5}
-                  y2={400 + Math.sin(a) * d * 0.75}
-                  stroke={P.mustard2} strokeWidth={2} opacity={1 - ballT} />
-              );
-            })}
+    <AbsoluteFill style={{ background: PC.sky, transform: `scale(${zoom})` }}>
+      {/* --- 天空 --- */}
+      <PL s={0}>
+        <svg width="1920" height="1080" viewBox="0 0 1920 1080">
+          <defs>
+            <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#6BB8E0" /><stop offset="100%" stopColor="#B0D4E8" />
+            </linearGradient>
+          </defs>
+          <rect width="1920" height="1080" fill="url(#pg)" />
+          <circle cx="380" cy="145" r="72" fill={PC.sun} opacity="0.65" />
+          <circle cx="380" cy="145" r="52" fill="#FFF4C0" opacity="0.5" />
+          <g transform={`translate(${(f * 0.2) % 2200 - 300},0)`}>
+            <ellipse cx="500" cy="128" rx="88" ry="28" fill={PC.white} opacity="0.78" />
+            <ellipse cx="548" cy="116" rx="68" ry="24" fill={PC.white} opacity="0.78" />
           </g>
-        )}
-        {/* 标注 */}
-        <text x={960} y={280} textAnchor="middle" fill={P.brown} fontSize={24} fontWeight={700} fontFamily={FS}>事件视界</text>
-        <line x1={960} y1={295} x2={960} y2={252} stroke={P.brown} strokeWidth={2} strokeDasharray="6 4" />
-        <text x={960} y={560} textAnchor="middle" fill={P.brown} fontSize={24} fontWeight={700} fontFamily={FS}>奇点</text>
-        <line x1={960} y1={535} x2={960} y2={548} stroke={P.brown} strokeWidth={2} strokeDasharray="6 4" />
-      </svg>
-      {/* 说明 */}
-      <div style={{
-        position: "absolute", bottom: 100, width: 1920, textAlign: "center",
-        opacity: enter,
-      }}>
-        <div style={{ fontFamily: F, fontWeight: 900, fontSize: 42, color: P.brown, letterSpacing: 4 }}>
-          光线一旦越过事件视界，就永远回不来了
-        </div>
-        <div style={{ fontFamily: FS, fontSize: 26, color: P.brown2, marginTop: 14, letterSpacing: 3 }}>
-          因为逃逸速度超过了光速 —— 宇宙的终极速度极限
-        </div>
-      </div>
+          <g transform={`translate(${(f * 0.14 + 900) % 2200 - 300},0)`}>
+            <ellipse cx="650" cy="88" rx="76" ry="26" fill={PC.white} opacity="0.58" />
+          </g>
+          {/* 小鸟 */}
+          <path d={`M${680 + f * 0.4},${155 + Math.sin(f * 0.06) * 14} l8,-8 l8,8`} fill="none" stroke="#555" strokeWidth="2" opacity="0.45" />
+          <path d={`M${712 + f * 0.4},${172 + Math.sin(f * 0.06 + 1) * 11} l6,-6 l6,6`} fill="none" stroke="#555" strokeWidth="1.5" opacity="0.35" />
+        </svg>
+      </PL>
+
+      {/* --- 远景山丘 --- */}
+      <PL s={0.5}>
+        <svg width="1920" height="1080" viewBox="0 0 1920 1080">
+          <ellipse cx="580" cy="720" rx="660" ry="285" fill={PC.green} opacity="0.45" />
+          <ellipse cx="1420" cy="748" rx="590" ry="255" fill={PC.greenD} opacity="0.40" />
+          <rect y="738" width="1920" height="342" fill={PC.greenL} opacity="0.38" />
+        </svg>
+      </PL>
+
+      {/* --- 树木+喷泉 --- */}
+      <PL s={1.2}>
+        <svg width="1920" height="1080" viewBox="0 0 1920 1080">
+          {/* 树 */}
+          {[290, 680, 1190, 1660].map((x, i) => (
+            <g key={i}>
+              <rect x={x - 11} y={618 - (i % 2) * 38} width="22" height="182" fill="#8B4513" rx="3" />
+              <circle cx={x} cy={598 - (i % 2) * 38} r={62 + i * 4} fill={i % 2 ? PC.green : PC.greenL} />
+              <circle cx={x - 33} cy={622 - (i % 2) * 38} r={42} fill={PC.green} opacity="0.68" />
+              <circle cx={x + 33} cy={612 - (i % 2) * 38} r={46} fill={PC.greenL} opacity="0.58" />
+            </g>
+          ))}
+          {/* 喷泉 */}
+          <ellipse cx="960" cy="818" rx="138" ry="32" fill="#B0B0B0" />
+          <rect x="922" y="758" width="76" height="64" fill="#A0A0A0" rx="5" />
+          <ellipse cx="960" cy="753" rx="58" ry="16" fill="#B8B8B8" />
+          {/* 喷泉水柱 */}
+          {Array.from({ length: 5 }).map((_, i) => {
+            const spread = (i - 2) * 28;
+            const rise = 38 + Math.sin(f * 0.1 + i) * 14;
+            return (
+              <path key={i} d={`M960,753 Q${960 + spread},${753 - rise} ${960 + spread * 1.5},${758}`}
+                fill="none" stroke="#66BBDD" strokeWidth="3" opacity="0.55" />
+            );
+          })}
+          <ellipse cx="960" cy="822" rx="68" ry="10" fill="#66BBDD" opacity="0.25" />
+        </svg>
+      </PL>
+
+      {/* --- 前景：长椅+花+小径 --- */}
+      <PL s={2}>
+        <svg width="1920" height="1080" viewBox="0 0 1920 1080">
+          {/* 小径 */}
+          <path d="M0,975 Q480,915 960,955 T1920,935" fill="none" stroke="#C4A882" strokeWidth="48" opacity="0.30" />
+          {/* 长椅 */}
+          <rect x="548" y="828" width="205" height="12" fill={PC.wood} rx="2" />
+          <rect x="563" y="840" width="10" height="54" fill={PC.woodD} />
+          <rect x="728" y="840" width="10" height="54" fill={PC.woodD} />
+          <rect x="553" y="798" width="8" height="34" fill={PC.wood} rx="2" />
+          <rect x="738" y="798" width="8" height="34" fill={PC.wood} rx="2" />
+          <rect x="553" y="798" width="192" height="8" fill={PC.wood} rx="2" />
+          {/* 花朵 */}
+          {[[195,918,"#FF69B4"],[225,932,"#FFD700"],[258,915,"#FF6347"],[1548,908,"#FF69B4"],[1578,928,"#9370DB"],[1608,912,"#FF6347"],[1638,932,"#FFD700"]].map(([x, y, c], i) => (
+            <g key={i}>
+              <rect x={x - 1.5} y={y} width="3" height="24" fill={PC.green} />
+              <circle cx={x} cy={y} r="8" fill={c} />
+              <circle cx={x} cy={y} r="3" fill={PC.sun} />
+            </g>
+          ))}
+          {/* 灌木 */}
+          <circle cx="145" cy="888" r="33" fill={PC.green} opacity="0.55" />
+          <circle cx="1805" cy="898" r="38" fill={PC.green} opacity="0.48" />
+        </svg>
+      </PL>
     </AbsoluteFill>
   );
 };
 
-/* ========== 场景 5：面条化效应 ========== */
-const SceneSpaghetti = () => {
-  const f = useCurrentFrame();
-  const stretch = interpolate(f, [60, 180], [0, 1], clampObj);
-  const enter = spring({ frame: f - 5, config: { damping: 13, stiffness: 80 }, durationInFrames: 45 });
-  return (
-    <AbsoluteFill style={{ background: P.cream }}>
-      <Sunburst cx={1300} cy={500} count={16} color1="rgba(212,160,23,0.08)" color2="rgba(139,37,0,0.05)" />
-      <HalftoneDots color="rgba(139,37,0,0.07)" spacing={18} />
-      <RetroFrame color={P.brick} dash />
-      <div style={{ position: "absolute", top: 55, width: 1920, textAlign: "center" }}>
-        <RetroBadge text="面条化效应" color={P.brick} size={32} />
-      </div>
-      <svg width={1200} height={750} style={{ position: "absolute", left: 360, top: 170 }}>
-        {/* 黑洞 */}
-        <circle cx={950} cy={375} r={100} fill={P.navy} />
-        <circle cx={950} cy={375} r={100} fill="none" stroke={P.orange} strokeWidth={4} />
-        {/* 拉伸的人形（简笔几何） */}
-        <g transform={`translate(${stretch * 280},0)`}>
-          {/* 身体拉伸 */}
-          <ellipse cx={500} cy={375} rx={80 + stretch * 200} ry={30 - stretch * 12} fill={P.peach} stroke={P.brown} strokeWidth={3} />
-          {/* 头 */}
-          <circle cx={500 - 80 - stretch * 200} cy={375} r={28} fill={P.peach} stroke={P.brown} strokeWidth={3} />
-          {/* 手臂 */}
-          <line x1={500 - stretch * 60} y1={355} x2={500 + 60 + stretch * 160} y2={330 - stretch * 20}
-            stroke={P.brown} strokeWidth={4} strokeLinecap="round" />
-          <line x1={500 - stretch * 60} y1={395} x2={500 + 60 + stretch * 160} y2={420 + stretch * 20}
-            stroke={P.brown} strokeWidth={4} strokeLinecap="round" />
-          {/* 腿 */}
-          <line x1={500 - 40 - stretch * 40} y1={395} x2={500 - 80 - stretch * 80} y2={460}
-            stroke={P.brown} strokeWidth={4} strokeLinecap="round" />
-          <line x1={500 - 40 - stretch * 40} y1={395} x2={500 - 50 - stretch * 60} y2={470}
-            stroke={P.brown} strokeWidth={4} strokeLinecap="round" />
-        </g>
-        {/* 引力箭头 */}
-        {Array.from({ length: 5 }).map((_, i) => {
-          const y = 280 + i * 48;
-          return (
-            <line key={i} x1={200} y1={y} x2={200 + stretch * 400} y2={y}
-              stroke={P.teal} strokeWidth={2} opacity={0.4} strokeDasharray="8 6" />
-          );
-        })}
-        {/* 标注 */}
-        <text x={950} y={520} textAnchor="middle" fill={P.brown} fontSize={22} fontWeight={700} fontFamily={FS}>黑洞</text>
-        <text x={300} y={220} fill={P.teal} fontSize={22} fontWeight={700} fontFamily={FS}>引力差</text>
-      </svg>
-      {/* 说明 */}
-      <div style={{ position: "absolute", bottom: 80, width: 1920, textAlign: "center", opacity: enter }}>
-        <div style={{ fontFamily: F, fontWeight: 900, fontSize: 40, color: P.brown, letterSpacing: 3 }}>
-          引力差把你拉成一根"面条"
-        </div>
-        <div style={{ fontFamily: FS, fontSize: 26, color: P.brown2, marginTop: 12 }}>
-          靠近黑洞时，脚受到的引力远大于头，身体被无限拉长
-        </div>
-      </div>
-    </AbsoluteFill>
-  );
-};
-
-/* ========== 场景 6：爱因斯坦与时空弯曲 ========== */
-const SceneEinstein = () => {
-  const f = useCurrentFrame();
-  const enter = spring({ frame: f - 10, config: { damping: 13, stiffness: 80 }, durationInFrames: 50 });
-  const warp = interpolate(f, [50, 150], [0, 1], clampObj);
-  return (
-    <AbsoluteFill style={{ background: P.cream2 }}>
-      <Sunburst cx={960} cy={400} count={36} color1="rgba(212,160,23,0.07)" color2="rgba(26,122,106,0.05)" />
-      <HalftoneDots color="rgba(58,35,20,0.06)" spacing={20} />
-      <RetroFrame color={P.teal} />
-      <div style={{ position: "absolute", top: 55, width: 1920, textAlign: "center" }}>
-        <RetroBadge text="广义相对论" color={P.teal} size={32} />
-      </div>
-      {/* 时空网格弯曲 */}
-      <svg width={1920} height={700} style={{ position: "absolute", top: 170 }}>
-        {/* 网格 */}
-        {Array.from({ length: 15 }).map((_, i) => {
-          const y = 80 + i * 40;
-          return (
-            <path key={`h${i}`}
-              d={`M 200 ${y} Q 960 ${y + (i > 5 && i < 9 ? warp * (120 - Math.abs(i - 7) * 30) : 0)} 1720 ${y}`}
-              fill="none" stroke={P.warmGray} strokeWidth={1.5} opacity={0.35} />
-          );
-        })}
-        {Array.from({ length: 25 }).map((_, i) => {
-          const x = 220 + i * 60;
-          return (
-            <path key={`v${i}`}
-              d={`M ${x} 80 Q ${x + (x > 800 && x < 1120 ? warp * (x - 960) * 0.15 : 0)} 400 ${x} 720`}
-              fill="none" stroke={P.warmGray} strokeWidth={1.5} opacity={0.35} />
-          );
-        })}
-        {/* 质量中心 */}
-        <circle cx={960} cy={400} r={55} fill={P.navy} />
-        <circle cx={960} cy={400} r={55} fill="none" stroke={P.orange} strokeWidth={4} />
-        <text x={960} y={410} textAnchor="middle" fill={P.cream} fontSize={24} fontWeight={700} fontFamily={FS}>质量</text>
-        {/* E=mc² */}
-        <rect x={220} y={100} width={340} height={110} rx={12} fill={P.cream} stroke={P.brown} strokeWidth={3} />
-        <text x={390} y={172} textAnchor="middle" fill={P.brown} fontSize={52} fontWeight={900} fontFamily={F}>E = mc²</text>
-      </svg>
-      {/* 说明 */}
-      <div style={{ position: "absolute", bottom: 80, width: 1920, textAlign: "center", opacity: enter }}>
-        <div style={{ fontFamily: F, fontWeight: 900, fontSize: 42, color: P.brown, letterSpacing: 4 }}>
-          质量告诉时空如何弯曲，时空告诉物质如何运动
-        </div>
-        <div style={{ fontFamily: FS, fontSize: 26, color: P.brown2, marginTop: 14 }}>
-          黑洞就是时空弯曲到极致的产物
-        </div>
-      </div>
-    </AbsoluteFill>
-  );
-};
-
-/* ========== 场景 7：结尾 ========== */
-const SceneEnd = () => {
-  const f = useCurrentFrame();
-  const t1 = spring({ frame: f - 10, config: { damping: 12, stiffness: 75 }, durationInFrames: 50 });
-  const t2 = interpolate(f, [110, 155], [0, 1], clampObj);
-  const t3 = interpolate(f, [175, 215], [0, 1], clampObj);
-  return (
-    <AbsoluteFill style={{ background: P.cream }}>
-      <Sunburst cx={960} cy={440} count={40} color1="rgba(196,90,40,0.08)" color2="rgba(212,160,23,0.06)" rot={f * 0.12} />
-      <HalftoneDots />
-      <RetroFrame />
-      <CornerDeco color={P.orange} />
-      {/* 黑洞图标 */}
-      <svg width={300} height={300} style={{ position: "absolute", left: 810, top: 140, opacity: t1 }}>
-        <circle cx={150} cy={150} r={100} fill={P.navy} />
-        <circle cx={150} cy={150} r={100} fill="none" stroke={P.orange} strokeWidth={5} />
-        <ellipse cx={150} cy={150} rx={135} ry={22} fill="none" stroke={P.mustard2} strokeWidth={5} opacity={0.6} />
-      </svg>
-      <div style={{
-        position: "absolute", top: 490, width: 1920, textAlign: "center",
-        opacity: t1, transform: `translateY(${(1 - t1) * 30}px)`,
-      }}>
-        <div style={{ fontFamily: F, fontWeight: 900, fontSize: 56, color: P.brown, letterSpacing: 8 }}>
-          宇宙远比我们想象的更奇妙
-        </div>
-      </div>
-      <div style={{
-        position: "absolute", top: 600, width: 1920, textAlign: "center", opacity: t2,
-      }}>
-        <div style={{ fontFamily: FS, fontSize: 32, color: P.brown2, letterSpacing: 6 }}>
-          保持好奇 · 探索不止
-        </div>
-      </div>
-      <div style={{
-        position: "absolute", top: 720, width: 1920, textAlign: "center", opacity: t3,
-      }}>
-        <RetroBadge text="谢谢观看" color={P.brown} size={36} />
-      </div>
-    </AbsoluteFill>
-  );
-};
-
-/* ========== 字幕（复古暖色风格） ========== */
+/* =============================================
+   字幕
+   ============================================= */
 const SUBS = [
-  { t: "黑洞，宇宙中最神秘的存在", s: 15, e: 155 },
-  { t: "它是恒星死亡后留下的终极残骸", s: 155, e: 285 },
-  { t: "引力强到连光都无法逃脱", s: 305, e: 445 },
-  { t: "事件视界就是不归点", s: 445, e: 545 },
-  { t: "大质量恒星死亡时，核心坍缩", s: 565, e: 695 },
-  { t: "超新星爆发后，黑洞诞生", s: 695, e: 795 },
-  { t: "一旦越过事件视界，永远回不来", s: 815, e: 955 },
-  { t: "因为逃逸速度超过了光速", s: 955, e: 1055 },
-  { t: "靠近黑洞会被引力差拉成面条", s: 1075, e: 1215 },
-  { t: "脚受到的引力远大于头", s: 1215, e: 1315 },
-  { t: "爱因斯坦：质量弯曲时空", s: 1335, e: 1475 },
-  { t: "黑洞就是时空弯曲到极致", s: 1475, e: 1575 },
-  { t: "E = mc²，能量与质量等价", s: 1575, e: 1675 },
-  { t: "黑洞，时间与空间的终极边界", s: 1695, e: 1835 },
-  { t: "宇宙远比我们想象的更奇妙", s: 1835, e: 1975 },
-  { t: "保持好奇 · 探索不止", s: 1975, e: 2105 },
-  { t: "谢谢观看", s: 2105, e: 2250 },
+  { t: "用纸片搭建一个微缩卧室", s: 15, e: 130 },
+  { t: "每一层纸片，都有自己的影子", s: 130, e: 245 },
+  { t: "镜头穿过层层纸片，城市在眼前展开", s: 265, e: 390 },
+  { t: "每一个窗户、每一辆车都是剪纸", s: 390, e: 495 },
+  { t: "公园里，光影与层次构成真实空间", s: 515, e: 640 },
+  { t: "这就是纸片微缩景观的质感", s: 640, e: 750 },
 ];
 
 const SubBar = () => {
   const f = useCurrentFrame();
   const c = SUBS.find((s) => f >= s.s && f < s.e);
   if (!c) return null;
-  const fi = interpolate(f, [c.s, c.s + 10], [0, 1], clampObj);
-  const fo = interpolate(f, [c.e - 10, c.e], [1, 0], clampObj);
+  const fi = interpolate(f, [c.s, c.s + 10], [0, 1], clamp);
+  const fo = interpolate(f, [c.e - 10, c.e], [1, 0], clamp);
   return (
-    <div style={{ position: "absolute", bottom: 48, left: 100, right: 100, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
+    <div style={{ position: "absolute", bottom: 42, left: 100, right: 100, display: "flex", justifyContent: "center", pointerEvents: "none" }}>
       <div style={{
-        background: P.brown, color: P.cream,
-        borderRadius: 10, padding: "20px 44px",
+        background: "rgba(85,52,22,0.80)", color: "#FFF5E0",
+        borderRadius: 12, padding: "18px 42px",
         opacity: Math.min(fi, fo),
-        border: `3px solid ${P.mustard}`,
-        boxShadow: `5px 5px 0 rgba(58,35,20,0.25)`,
+        border: "2px solid rgba(255,200,120,0.28)",
+        boxShadow: "3px 4px 0 rgba(85,52,22,0.2)",
         maxWidth: "82%",
       }}>
-        <div style={{ fontFamily: FS, fontWeight: 700, fontSize: 40, textAlign: "center", lineHeight: 1.55, letterSpacing: 2 }}>
-          {c.t}
-        </div>
+        <div style={{ fontFamily: F, fontWeight: 700, fontSize: 38, textAlign: "center", lineHeight: 1.5, letterSpacing: 2 }}>{c.t}</div>
       </div>
     </div>
   );
 };
 
-/* ========== 复古边框装饰 ========== */
-const RetroDeco = () => {
-  const f = useCurrentFrame();
-  return (
-    <>
-      {/* 顶部装饰线 */}
-      <div style={{ position: "absolute", top: 18, left: 80, right: 80, height: 4, background: P.brown, opacity: 0.18, borderRadius: 2 }} />
-      <div style={{ position: "absolute", top: 28, left: 80, right: 80, height: 2, background: P.orange, opacity: 0.15, borderRadius: 1 }} />
-      {/* 底部装饰线 */}
-      <div style={{ position: "absolute", bottom: 18, left: 80, right: 80, height: 2, background: P.orange, opacity: 0.15, borderRadius: 1 }} />
-    </>
-  );
-};
-
-/* ========== 主合成 ========== */
-const BlackHoleVideo = () => {
+/* =============================================
+   主合成
+   ============================================= */
+const PaperDiorama = () => {
   const f = useCurrentFrame();
   const [handle] = React.useState(() => delayRender("fonts"));
   React.useEffect(() => {
@@ -623,34 +485,18 @@ const BlackHoleVideo = () => {
   }, [handle]);
 
   return (
-    <AbsoluteFill style={{ background: P.cream, fontFamily: F }}>
-      {sndPop && <RemotionAudio src={sndPop} startFrom={20} volume={0.5} />}
-      {sndWhoosh && <RemotionAudio src={sndWhoosh} startFrom={100} volume={0.4} />}
-      {sndDrum && <RemotionAudio src={sndDrum} startFrom={310} volume={0.5} />}
-      {sndDrum && <RemotionAudio src={sndDrum} startFrom={570} volume={0.5} />}
-      {sndPop && <RemotionAudio src={sndPop} startFrom={820} volume={0.4} />}
-      {sndPop && <RemotionAudio src={sndPop} startFrom={1080} volume={0.4} />}
-      {sndTwinkle && <RemotionAudio src={sndTwinkle} startFrom={1340} volume={0.4} />}
-      {sndDrum && <RemotionAudio src={sndDrum} startFrom={1700} volume={0.5} />}
-      {sndTwinkle && <RemotionAudio src={sndTwinkle} startFrom={1840} volume={0.35} />}
-
-      <Sequence from={0} durationInFrames={285}><SceneCover /></Sequence>
-      <Sequence from={285} durationInFrames={280}><SceneWhat /></Sequence>
-      <Sequence from={565} durationInFrames={250}><SceneCollapse /></Sequence>
-      <Sequence from={815} durationInFrames={260}><SceneHorizon /></Sequence>
-      <Sequence from={1075} durationInFrames={260}><SceneSpaghetti /></Sequence>
-      <Sequence from={1335} durationInFrames={360}><SceneEinstein /></Sequence>
-      <Sequence from={1695} durationInFrames={555}><SceneEnd /></Sequence>
-
-      <PaperTexture />
-      <RetroDeco />
+    <AbsoluteFill style={{ background: PC.wall, fontFamily: F }}>
+      <Sequence from={0} durationInFrames={250}><SceneBedroom /></Sequence>
+      <Sequence from={250} durationInFrames={250}><SceneCity /></Sequence>
+      <Sequence from={500} durationInFrames={250}><ScenePark /></Sequence>
+      <PaperFX />
       <SubBar />
     </AbsoluteFill>
   );
 };
 
 export const RemotionRoot = () => (
-  <Composition id="ShortCircuitVideo" component={BlackHoleVideo} durationInFrames={TOTAL} fps={30} width={1920} height={1080} />
+  <Composition id="ShortCircuitVideo" component={PaperDiorama} durationInFrames={TOTAL} fps={30} width={1920} height={1080} />
 );
 
 registerRoot(RemotionRoot);
